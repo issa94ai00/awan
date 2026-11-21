@@ -207,12 +207,12 @@ const variantLabel = computed(() => props.row?.variant_label || '');
 const sku = computed(() => props.row?.sku || props.item.sku || '');
 const stock = computed(() => props.row?.stock_quantity ?? props.row?.stock ?? null);
 
-// Mark-up of the sale price over the cost, as a whole percentage.
+// Profit margin: (sale - cost) / sale, as a whole percentage.
 const margin = computed(() => {
     const cost = num(props.item.unit_price);
     const sale = props.item.sale_price === '' || props.item.sale_price == null ? null : num(props.item.sale_price);
     if (sale == null || cost <= 0 || sale <= 0) return null;
-    return Math.round(((sale - cost) / cost) * 100);
+    return Math.round(((sale - cost) / sale) * 100);
 });
 
 // Whole units only: the API takes an integer quantity of at least one
