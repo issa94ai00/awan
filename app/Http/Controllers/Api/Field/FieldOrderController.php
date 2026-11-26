@@ -7,6 +7,8 @@ use App\Models\Customer;
 use App\Models\Product;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderStatusHistory;
+use App\Models\Employee;
+use App\Services\Accounting\LedgerPostingService;
 use App\Services\Field\BranchOrderSourcingService;
 use App\Services\Field\FieldScope;
 use App\Services\Sales\SalesOrderWorkflowService;
@@ -33,6 +35,7 @@ class FieldOrderController extends Controller
     public function __construct(
         private SalesOrderWorkflowService $workflow,
         private BranchOrderSourcingService $sourcing,
+        private LedgerPostingService $ledger,
     ) {
     }
 
@@ -92,10 +95,12 @@ class FieldOrderController extends Controller
 
         $salesOrder->load([
             'customer',
-            'items.product:id,sku,name_ar,name_en',
+            'items.product:id,sku,name_ar,name_en,image_main',
             'items.allocations.warehouse:id,name,code',
             'fulfillmentWarehouse:id,name,code',
             'statusHistory.user:id,name',
+            'invoices:id,sales_order_id,invoice_number,status,total',
+            'assignedEmployee:id,name',
         ]);
 
         return response()->json([
@@ -107,6 +112,8 @@ class FieldOrderController extends Controller
                     'tracking_number' => $salesOrder->tracking_number,
                     'carrier' => $salesOrder->carrier,
                     'items' => $salesOrder->items->map(fn ($i) => $this->line($i))->values(),
+                    'assigned_employee' => $salesOrder->assignedEmployee ? ['id' => $salesOrder->assignedEmployee->id, 'name' => $salesOrder->assignedEmployee->name] : null,
+                    'invoices' => $salesOrder->invoices->map(fn ($v) => ['id' => $v->id, 'invoice_number' => $v->invoice_number, 'status' => $v->status, 'total' => (float) $v->total])->values(),
                 ],
                 // The same figures the web screens use, so the phone and the
                 // desktop tell the operator the same thing.
@@ -452,6 +459,87 @@ class FieldOrderController extends Controller
         ]);
     }
 
+    /**
+     * Raises (or returns) the invoice for a confirmed order in the rep's
+     * warehouse. Same workflow and ledger posting as the back-office route.
+     */
+    public function convertToInvoice(Request $request, SalesOrder $salesOrder): JsonResponse
+    {
+        if ($denied = $this->guard($request, $salesOrder)) {
+            return $denied;
+        }
+
+        if ($salesOrder->status !== SalesOrder::STATUS_CONFIRMED) {
+            return response()->json([
+                'success' => false,
+                'message' => 'يمكن تحويل طلبات البيع المؤكدة فقط إلى فواتير',
+                'data' => null,
+            ], 422);
+        }
+
+        $existing = $this->workflow->existingInvoice($salesOrder);
+
+        $invoice = DB::transaction(function () use ($salesOrder) {
+            $invoice = $this->workflow->ensureInvoice($salesOrder->load('items.product', 'customer'));
+            $this->ledger->postInvoice($invoice);
+
+            return $invoice;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => $existing
+                ? 'هذه الطلبية مرتبطة بالفاتورة ' . $invoice->invoice_number . ' مسبقاً.'
+                : 'تم تحويل طلب البيع إلى فاتورة بنجاح',
+            'data' => ['id' => $invoice->id, 'invoice_number' => $invoice->invoice_number],
+        ], $existing ? 200 : 201);
+    }
+
+    /**
+     * Assigns the order to an employee of the same warehouse (or clears it).
+     * Employees of other warehouses are refused, so a rep cannot hand work to
+     * — or take it from — another branch.
+     */
+    public function assign(Request $request, SalesOrder $salesOrder): JsonResponse
+    {
+        if ($denied = $this->guard($request, $salesOrder)) {
+            return $denied;
+        }
+
+        $validated = $request->validate([
+            'employee_id' => 'nullable|integer|exists:employees,id',
+        ]);
+
+        $employeeId = $validated['employee_id'] ?? null;
+
+        if ($employeeId) {
+            $allowed = FieldScope::for($request->user())->warehouseIds();
+            $inScope = Employee::whereKey($employeeId)->whereIn('warehouse_id', $allowed)->exists();
+
+            if (!$inScope) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'هذا الموظف لا يتبع مستودعاً ضمن صلاحيتك.',
+                    'data' => null,
+                ], 403);
+            }
+        }
+
+        $salesOrder->update(['assigned_employee_id' => $employeeId]);
+        $salesOrder->load('assignedEmployee:id,name');
+
+        return response()->json([
+            'success' => true,
+            'message' => $employeeId ? 'تم تعيين الموظف المسؤول عن الطلبية' : 'تم إلغاء تعيين الموظف',
+            'data' => [
+                'id' => $salesOrder->id,
+                'assigned_employee' => $salesOrder->assignedEmployee
+                    ? ['id' => $salesOrder->assignedEmployee->id, 'name' => $salesOrder->assignedEmployee->name]
+                    : null,
+            ],
+        ]);
+    }
+
     /* ------------------------------------------------------------------ */
 
     /**
@@ -511,6 +599,7 @@ class FieldOrderController extends Controller
             'product_id' => (int) $item->product_id,
             'sku' => $item->product?->sku,
             'name' => $item->product?->name_ar ?? $item->product?->name_en,
+            'product_image' => $item->product?->image_main ? image_url($item->product->image_main) : null,
             'description' => $item->description,
             'quantity' => (int) $item->quantity,
             'unit_price' => (float) $item->unit_price,

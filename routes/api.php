@@ -327,6 +327,8 @@ Route::prefix('v1')->middleware('web')->group(function () {
             Route::post('/orders', [FieldOrderController::class, 'store'])->name('api.field.orders.store');
             Route::get('/orders/{salesOrder}', [FieldOrderController::class, 'show'])->whereNumber('salesOrder')->name('api.field.orders.show');
             Route::post('/orders/{salesOrder}/transition', [FieldOrderController::class, 'transition'])->whereNumber('salesOrder')->name('api.field.orders.transition');
+            Route::post('/orders/{salesOrder}/convert-to-invoice', [FieldOrderController::class, 'convertToInvoice'])->whereNumber('salesOrder')->name('api.field.orders.convert-to-invoice');
+            Route::put('/orders/{salesOrder}/assign', [FieldOrderController::class, 'assign'])->whereNumber('salesOrder')->name('api.field.orders.assign');
         });
 
         // Admin Products API (using Sanctum for API clients)
