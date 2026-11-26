@@ -59,6 +59,15 @@ class FieldInventoryController extends Controller
                 $q->whereRaw("({$available}) <= COALESCE(reorder_point, 0)");
             }
 
+            // The same three states `stockRow()` reports as `stock_status`.
+            match ($request->input('status')) {
+                'in' => $q->whereRaw("({$available}) > 0"),
+                'out' => $q->whereRaw("({$available}) <= 0"),
+                'low' => $q->whereRaw("({$available}) > 0 AND ({$available}) <= COALESCE(reorder_point, 0)"),
+                'ok' => $q->whereRaw("({$available}) > COALESCE(reorder_point, 0)"),
+                default => null,
+            };
+
             return $q;
         };
 
