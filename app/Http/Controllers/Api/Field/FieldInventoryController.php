@@ -197,12 +197,37 @@ class FieldInventoryController extends Controller
             $query->whereDate('created_at', '<=', $request->date_to);
         }
 
+        // Totals over every movement the filters leave standing, not the page.
+        // Sale value is what the rep invoiced for those units: the line's unit
+        // price per base unit times the quantity that left.
+        $summary = null;
+        if ($request->boolean('mine')) {
+            $price = "COALESCE((SELECT ii.unit_price / COALESCE(NULLIF(ii.unit_multiplier, 0), 1)"
+                ." FROM invoice_items ii WHERE ii.invoice_id = CAST(stock_movements.source AS UNSIGNED)"
+                ." AND ii.product_id = stock_movements.product_id LIMIT 1), 0)";
+
+            $agg = (clone $query)->toBase()
+                ->selectRaw('COALESCE(SUM(stock_movements.quantity), 0) AS units')
+                ->selectRaw('COALESCE(SUM(stock_movements.total_cost), 0) AS cost_value')
+                ->selectRaw("COALESCE(SUM(stock_movements.quantity * {$price}), 0) AS sale_value")
+                ->selectRaw('COUNT(DISTINCT stock_movements.source) AS invoices')
+                ->first();
+
+            $summary = [
+                'units' => (int) $agg->units,
+                'cost_value' => round((float) $agg->cost_value, 2),
+                'sale_value' => round((float) $agg->sale_value, 2),
+                'invoices' => (int) $agg->invoices,
+            ];
+        }
+
         $rows = $query->latest('id')->paginate(min((int) $request->input('per_page', 30) ?: 30, 200));
 
         return response()->json([
             'success' => true,
             'data' => [
                 'warehouse_id' => $warehouseId,
+                'summary' => $summary,
                 'movements' => collect($rows->items())->map(fn ($m) => [
                     'id' => $m->id,
                     'product_id' => (int) $m->product_id,
