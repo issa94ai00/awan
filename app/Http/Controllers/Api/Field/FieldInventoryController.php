@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Api\Field;
 
 use App\Http\Controllers\Controller;
+use App\Models\Invoice;
 use App\Models\StockMovement;
 use App\Models\WarehouseInventory;
 use App\Services\Field\FieldScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -163,6 +165,19 @@ class FieldInventoryController extends Controller
 
         if ($request->filled('movement_type')) {
             $query->where('movement_type', $request->movement_type);
+        }
+
+        // The rep's own sales: stock that left against an invoice assigned to
+        // them. A sale's movement carries the invoice id in `source`, with
+        // `invoice` as its reference.
+        if ($request->boolean('mine')) {
+            $employeeId = $scope->employee()?->id;
+
+            $query->where('movement_type', StockMovement::TYPE_OUT)
+                ->where('reference', 'invoice')
+                ->whereIn('source', Invoice::query()
+                    ->where('assigned_employee_id', $employeeId ?? 0)
+                    ->select(DB::raw('CAST(id AS CHAR)')));
         }
 
         if ($request->filled('date_from')) {
