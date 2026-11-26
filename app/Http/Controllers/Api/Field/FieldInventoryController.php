@@ -38,26 +38,32 @@ class FieldInventoryController extends Controller
             return $this->refuse($e);
         }
 
-        $query = WarehouseInventory::query()
-            ->with('product:id,sku,name_ar,name_en,price,cost_price,barcode')
-            ->where('warehouse_id', $warehouseId)
-            ->selectRaw('*')
-            ->withAvailable();
-
-        if ($request->filled('search')) {
-            $query->whereSearch(['product.name_ar', 'product.name_en', 'product.sku', 'product.barcode'], $request->search);
-        }
-
-        // The two filters a rep standing in a warehouse actually needs.
+        // One place for the filters, so the page and the totals above it are
+        // always computed over the same set of rows.
         $available = WarehouseInventory::availableSql();
+        $filtered = function ($q) use ($request, $warehouseId, $available) {
+            $q->where('warehouse_id', $warehouseId);
 
-        if ($request->boolean('in_stock_only')) {
-            $query->whereRaw("({$available}) > 0");
-        }
+            if ($request->filled('search')) {
+                $q->whereSearch(['product.name_ar', 'product.name_en', 'product.sku', 'product.barcode'], $request->search);
+            }
 
-        if ($request->boolean('low_stock_only')) {
-            $query->whereRaw("({$available}) <= COALESCE(reorder_point, 0)");
-        }
+            // The two filters a rep standing in a warehouse actually needs.
+            if ($request->boolean('in_stock_only')) {
+                $q->whereRaw("({$available}) > 0");
+            }
+
+            if ($request->boolean('low_stock_only')) {
+                $q->whereRaw("({$available}) <= COALESCE(reorder_point, 0)");
+            }
+
+            return $q;
+        };
+
+        $query = $filtered(WarehouseInventory::query()
+            ->with('product:id,sku,name_ar,name_en,price,cost_price,barcode')
+            ->selectRaw('*')
+            ->withAvailable());
 
         $rows = $query->orderByDesc('updated_at')->paginate(min((int) $request->input('per_page', 30) ?: 30, 200));
 
@@ -66,6 +72,7 @@ class FieldInventoryController extends Controller
             'data' => [
                 'warehouse_id' => $warehouseId,
                 'items' => collect($rows->items())->map(fn ($row) => $this->stockRow($row))->all(),
+                'summary' => $this->summary($filtered, $available),
                 'pagination' => $this->pagination($rows),
             ],
         ]);
@@ -200,6 +207,42 @@ class FieldInventoryController extends Controller
      * the field app and the back office never quote different figures for the
      * same shelf. See WarehouseInventory::availableSql().
      */
+    /**
+     * Totals for every row the filters leave standing, not just the page.
+     * Values are available units times the product's own cost / selling price;
+     * a product with no purchase cost is counted in `no_cost_count` instead of
+     * silently pulling the cost value down.
+     */
+    private function summary(\Closure $filtered, string $available): array
+    {
+        $cost = '(SELECT COALESCE(p.cost_price, 0) FROM products p WHERE p.id = warehouse_inventory.product_id)';
+        $price = '(SELECT COALESCE(p.price, 0) FROM products p WHERE p.id = warehouse_inventory.product_id)';
+        $reorder = 'COALESCE(warehouse_inventory.reorder_point, 0)';
+
+        $row = $filtered(WarehouseInventory::query())
+            ->selectRaw("COUNT(*) AS items")
+            ->selectRaw("COALESCE(SUM({$available}), 0) AS units")
+            ->selectRaw("COALESCE(SUM(({$available}) * {$cost}), 0) AS cost_value")
+            ->selectRaw("COALESCE(SUM(({$available}) * {$price}), 0) AS sale_value")
+            ->selectRaw("COALESCE(SUM(CASE WHEN ({$available}) <= 0 THEN 1 ELSE 0 END), 0) AS out_count")
+            ->selectRaw("COALESCE(SUM(CASE WHEN ({$available}) > 0 AND ({$available}) <= {$reorder} THEN 1 ELSE 0 END), 0) AS low_count")
+            ->selectRaw("COALESCE(SUM(CASE WHEN ({$available}) > {$reorder} THEN 1 ELSE 0 END), 0) AS ok_count")
+            ->selectRaw("COALESCE(SUM(CASE WHEN {$cost} <= 0 THEN 1 ELSE 0 END), 0) AS no_cost_count")
+            ->toBase()
+            ->first();
+
+        return [
+            'items' => (int) $row->items,
+            'units' => (int) $row->units,
+            'cost_value' => round((float) $row->cost_value, 2),
+            'sale_value' => round((float) $row->sale_value, 2),
+            'out_count' => (int) $row->out_count,
+            'low_count' => (int) $row->low_count,
+            'ok_count' => (int) $row->ok_count,
+            'no_cost_count' => (int) $row->no_cost_count,
+        ];
+    }
+
     private function available(WarehouseInventory $row): int
     {
         return $row->available_stock;
@@ -216,6 +259,7 @@ class FieldInventoryController extends Controller
             'barcode' => $row->product?->barcode,
             'name' => $row->product?->name_ar ?? $row->product?->name_en,
             'price' => (float) ($row->product?->price ?? 0),
+            'cost_price' => $row->product?->cost_price === null ? null : (float) $row->product->cost_price,
             'quantity' => (int) $row->quantity,
             'reserved' => (int) $row->reserved_quantity,
             'available' => $available,
