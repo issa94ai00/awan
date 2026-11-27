@@ -394,6 +394,7 @@
                     </div>
                 </div>
                 <div class="pf-footer-actions">
+                    <span v-if="!isEdit && draftSavedAt" class="pf-kbd-hint"><i class="fas fa-circle-check"></i>&nbsp;{{ $t('sinv_draft_saved', { time: draftSavedAt }) }}</span>
                     <span class="pf-kbd-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd><template v-if="!isEdit"> · <kbd>F2</kbd> {{ $t('search') }} · <kbd>F4</kbd> {{ $t('pqa_button') }}</template></span>
                     <el-button @click="confirmClose()">{{ $t('cancel') }}</el-button>
                     <el-button type="primary" :loading="saving" @click="save">
@@ -1003,6 +1004,60 @@ const focusBlocker = (b) => {
     if (b.target === 'supplier') supplierRef.value?.focus?.();
 };
 
+/* Draft autosave (browser-local, one draft for new receipts) ---------- */
+
+const DRAFT_KEY = 'receipt-draft';
+let draftTracking = false;
+let draftTimer = null;
+const draftSavedAt = ref('');
+
+const hasDraftableData = () => !!(form.supplier_id || form.items.length || form.notes);
+
+const clearDraft = () => {
+    clearTimeout(draftTimer);
+    draftSavedAt.value = '';
+    try { localStorage.removeItem(DRAFT_KEY); } catch { /* storage unavailable */ }
+};
+
+const saveDraft = () => {
+    if (isEdit.value || !draftTracking) return;
+    if (!hasDraftableData()) return clearDraft();
+    try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ saved_at: Date.now(), form: { ...form } }));
+        draftSavedAt.value = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    } catch { /* storage full or unavailable */ }
+};
+
+const restoreDraft = async () => {
+    let draft = null;
+    try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { /* corrupt */ }
+    if (!draft?.form || !(draft.form.supplier_id || draft.form.items?.length)) return;
+    try {
+        await ElMessageBox.confirm(t('rc_draft_restore_msg'), t('rc_draft_found'), {
+            type: 'info',
+            confirmButtonText: t('rc_draft_restore'),
+            cancelButtonText: t('rc_draft_discard'),
+            distinguishCancelAndClose: true,
+        });
+    } catch (action) {
+        if (action === 'cancel') clearDraft();
+        return;
+    }
+    const d = draft.form;
+    Object.assign(form, d, { items: (d.items || []).map((l) => newLine(l)) });
+    if (form.supplier_id) await loadSupplierOrders(form.supplier_id).catch(() => {});
+    if (form.purchase_order_id) await applyOrder(form.purchase_order_id, { askBeforeReplacing: false }).catch(() => {});
+    // applyOrder may refill lines; keep the draft's own.
+    form.items = (d.items || []).map((l) => newLine(l));
+    draftSavedAt.value = new Date(draft.saved_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+};
+
+watch(form, () => {
+    if (isEdit.value || !draftTracking || !visible.value) return;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 800);
+}, { deep: true });
+
 /* Unsaved-changes guard ---------------------------------------------- */
 
 let snapshot = '';
@@ -1016,6 +1071,8 @@ const isDirty = () => snapshot !== '' && snapshotOf() !== snapshot;
 const confirmClose = async (done) => {
     const close = () => (typeof done === 'function' ? done() : (visible.value = false));
     if (saving.value) return;
+    // New receipts are autosaved as a draft: close without asking.
+    if (!isEdit.value) { saveDraft(); clearTimeout(draftTimer); return close(); }
     if (!isDirty()) return close();
     try {
         await ElMessageBox.confirm(t('rc_unsaved_changes'), t('cancel'), {
@@ -1060,12 +1117,15 @@ const reset = () => {
 const openCreate = async () => {
     reset();
     visible.value = true;
+    await restoreDraft();
     await markClean();
+    draftTracking = true;
 };
 
 // From a request's "receive" button: opens already filled from it.
 const openCreateForOrder = async (orderId) => {
     reset();
+    draftTracking = false;
     visible.value = true;
     loading.value = true;
     try {
@@ -1086,6 +1146,7 @@ const openCreateForOrder = async (orderId) => {
 
 const openEdit = async (id) => {
     reset();
+    draftTracking = false;
     isEdit.value = true;
     editingId.value = id;
     visible.value = true;
@@ -1247,6 +1308,8 @@ const save = async () => {
             });
             ElMessage.success(t('receipt_saved_stock_and_entry'));
             snapshot = '';
+            clearDraft();
+            draftTracking = false;
             visible.value = false;
             emit('saved', { id: data?.data?.id, edited: false });
             return;
@@ -1277,7 +1340,10 @@ onMounted(() => {
         .catch(() => {});
 });
 
-onBeforeUnmount(() => window.removeEventListener('resize', onResize));
+onBeforeUnmount(() => {
+    clearTimeout(draftTimer);
+    window.removeEventListener('resize', onResize);
+});
 
 defineExpose({ openCreate, openCreateForOrder, openEdit });
 </script>
