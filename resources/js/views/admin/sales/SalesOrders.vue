@@ -309,6 +309,7 @@
                                         <el-dropdown-item command="execution"><i class="fas fa-diagram-project"></i> {{ $t('fulfilment_and_routing') }}</el-dropdown-item>
                                         <el-dropdown-item command="documents"><i class="fas fa-file-invoice-dollar"></i> {{ $t('documents_and_entries') }}</el-dropdown-item>
                                         <el-dropdown-item v-if="canEditOrder(row)" command="edit"><i class="fas fa-edit"></i> {{ $t('edit') }}</el-dropdown-item>
+                                        <el-dropdown-item v-if="normalizeStatus(row.status) !== 'cancelled'" command="to_quote"><i class="fas fa-file-signature"></i> {{ $t('so_convert_to_quote') }}</el-dropdown-item>
                                         <el-dropdown-item v-if="mayPurchase && normalizeStatus(row.status) !== 'cancelled'" command="purchase">
                                             <i class="fas fa-cart-plus"></i> {{ $t('so_create_purchase_request') }}
                                         </el-dropdown-item>
@@ -1820,6 +1821,7 @@ import { ref, onMounted, onBeforeUnmount, computed, reactive, watch, nextTick } 
 import { useRoute, useRouter } from 'vue-router';
 import { useSalesOrdersStore } from '@/stores/salesOrders';
 import { salesOrdersApi } from '@/api/salesOrders';
+import { quotesApi } from '@/api/quotes';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Refresh, RefreshLeft, Search, Printer } from '@element-plus/icons-vue';
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue';
@@ -2082,6 +2084,7 @@ const runRowCommand = (row, command) => {
     if (command === 'execution' || command === 'documents') return openDetailDrawer(row.id, command);
     if (command === 'edit') return openEditDrawer(row.id);
     if (command === 'purchase') return createPurchaseRequest(row);
+    if (command === 'to_quote') return convertToQuote(row);
     if (command === 'delete') return deleteOrder(row.id);
     return null;
 };
@@ -2321,6 +2324,27 @@ const advancingId = ref(null);
 const mayPurchase = computed(() => canRaisePurchaseOrder());
 
 /** A purchase request with this order's lines, opened on the purchases screen. */
+const convertToQuote = async (row) => {
+    try {
+        await ElMessageBox.confirm(t('so_convert_to_quote_confirm', { number: row.order_number || '' }), t('so_convert_to_quote'), {
+            type: 'info', confirmButtonText: t('convert'), cancelButtonText: t('cancel'),
+        });
+    } catch {
+        return;
+    }
+    const open = (quote) => router.push({ path: '/admin/sales/quotes', query: { search: quote.quote_number } });
+    try {
+        const res = await quotesApi.createFromSalesOrder(row.id);
+        const quote = res.data?.data;
+        ElMessage.success(t('so_quote_created', { number: quote?.quote_number || '' }));
+        if (quote?.quote_number) open(quote);
+    } catch (error) {
+        const existing = error.response?.status === 409 ? error.response.data?.data : null;
+        ElMessage.error(error.response?.data?.message || t('so_convert_to_quote_failed'));
+        if (existing?.quote_number) open(existing);
+    }
+};
+
 const createPurchaseRequest = (row) => {
     router.push({ path: '/admin/purchases/orders', query: { from_sales_order: row.id } });
 };

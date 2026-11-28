@@ -29,6 +29,10 @@ export const quotesApi = {
         return api.post(`/quotes/${id}/convert-to-sales-order`);
     },
 
+    createFromSalesOrder(orderId) {
+        return api.post(`/sales-orders/${orderId}/convert-to-quote`);
+    },
+
     duplicate(id) {
         return api.post(`/quotes/${id}/duplicate`);
     }

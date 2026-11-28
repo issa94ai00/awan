@@ -391,6 +391,79 @@ class QuoteController extends Controller
         return $this->decideApproval($request, $quote, Quote::APPROVAL_APPROVED);
     }
 
+    /**
+     * The reverse of convertToSalesOrder(): a draft quote copied from a sales
+     * order, linked back through the order's quote_id. An order that already
+     * has a quote returns it (409) instead of making a second one.
+     */
+    public function createFromSalesOrder(SalesOrder $salesOrder)
+    {
+        $user = auth()->user();
+        if ($user?->isSalesScoped()) {
+            $employeeId = $user->employee?->id;
+            $own = $salesOrder->created_by === $user->id
+                || ($employeeId && (int) $salesOrder->assigned_employee_id === (int) $employeeId);
+            if (! $own) {
+                return $this->refuse('هذا الطلب غير مسند إليك', 403);
+            }
+        }
+        $this->ensureOwnCustomer((int) $salesOrder->customer_id);
+
+        $result = DB::transaction(function () use ($salesOrder) {
+            $order = SalesOrder::whereKey($salesOrder->id)->lockForUpdate()->first();
+
+            if ($order->status === SalesOrder::STATUS_CANCELLED) {
+                return ['error' => 'لا يمكن إنشاء عرض سعر من طلب بيع ملغي', 'code' => 400];
+            }
+            if ($order->quote_id && ($existing = Quote::find($order->quote_id))) {
+                return ['error' => "للطلب عرض سعر مرتبط مسبقاً {$existing->quote_number}", 'code' => 409, 'quote' => $existing];
+            }
+
+            $quote = Quote::create([
+                'quote_number' => Quote::nextNumber(),
+                'customer_id' => $order->customer_id,
+                'status' => Quote::STATUS_DRAFT,
+                'subtotal' => $order->subtotal,
+                'tax' => $order->tax,
+                'discount' => $order->discount,
+                'total' => $order->total,
+                'notes' => $order->notes,
+                'created_by' => auth()->id(),
+            ]);
+
+            foreach ($order->items()->get() as $item) {
+                $quote->items()->create([
+                    'product_id' => $item->product_id,
+                    'product_variant_id' => $item->product_variant_id,
+                    'description' => $item->description,
+                    'quantity' => $item->quantity,
+                    'unit_price' => $item->unit_price,
+                    'discount' => $item->discount,
+                    'tax' => $item->tax,
+                    'total' => $item->total,
+                ]);
+            }
+
+            $order->forceFill(['quote_id' => $quote->id])->save();
+
+            return ['quote' => $quote];
+        });
+
+        if (isset($result['error'])) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['error'],
+                'data' => isset($result['quote']) ? $result['quote']->only(['id', 'quote_number', 'status']) : null,
+            ], $result['code']);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'تم إنشاء عرض سعر (مسودة) من طلب البيع',
+            'data' => $this->loadFull($result['quote']),
+        ], 201);
+    }
+
     /** A manager sends the quote back to the rep, with the reason. */
     public function rejectApproval(Request $request, Quote $quote)
     {

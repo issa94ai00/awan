@@ -809,6 +809,7 @@ Route::prefix('v1')->middleware('web')->group(function () {
         Route::put('/quotes/{quote}/status', [QuoteController::class, 'updateStatus'])->name('api.quotes.update-status');
         Route::delete('/quotes/{quote}', [QuoteController::class, 'destroy'])->name('api.quotes.destroy');
         Route::post('/quotes/{quote}/convert-to-sales-order', [QuoteController::class, 'convertToSalesOrder'])->name('api.quotes.convert-to-sales-order');
+        Route::post('/sales-orders/{salesOrder}/convert-to-quote', [QuoteController::class, 'createFromSalesOrder'])->whereNumber('salesOrder')->name('api.sales-orders.convert-to-quote');
         Route::post('/quotes/{quote}/duplicate', [QuoteController::class, 'duplicate'])->name('api.quotes.duplicate');
         Route::post('/quotes/{quote}/approve', [QuoteController::class, 'approve'])->middleware('permission:quotes.approve')->name('api.quotes.approve');
         Route::post('/quotes/{quote}/reject-approval', [QuoteController::class, 'rejectApproval'])->middleware('permission:quotes.approve')->name('api.quotes.reject-approval');
