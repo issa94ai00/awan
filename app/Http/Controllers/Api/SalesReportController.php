@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CreditNote;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\SalesOrder;
@@ -1066,7 +1067,7 @@ class SalesReportController extends Controller
             'message' => 'Invoice report retrieved successfully',
             'data' => [
                 'invoices' => $invoices->items(),
-                'summary' => $this->calculateInvoiceSummary($filtered),
+                'summary' => $this->calculateInvoiceSummary($filtered) + $this->salesReturnsSummary($request, $filtered),
                 'pagination' => [
                     'current_page' => $invoices->currentPage(),
                     'last_page' => $invoices->lastPage(),
@@ -1981,6 +1982,48 @@ class SalesReportController extends Controller
             'line_count' => (int) ($lineBasis->line_count ?? 0),
             'estimated_lines' => (int) ($lineBasis->estimated_lines ?? 0),
             'uncosted_lines' => (int) ($lineBasis->uncosted_lines ?? 0),
+        ];
+    }
+
+    /**
+     * Credit notes (sales returns) issued in the report's period, so the
+     * invoice report can show what came back alongside what was billed.
+     * Cancelled notes are left out. Employee/warehouse/rep filters apply
+     * through the credited invoice.
+     */
+    private function salesReturnsSummary(Request $request, $invoiceQuery): array
+    {
+        $q = DB::table('credit_notes')->where('credit_notes.status', '!=', CreditNote::STATUS_CANCELLED);
+        [$from, $to] = $this->resolveDateRange($request);
+        if ($from !== null) {
+            $q->whereDate('credit_notes.issue_date', '>=', $from);
+        }
+        if ($to !== null) {
+            $q->whereDate('credit_notes.issue_date', '<=', $to);
+        }
+        if ($request->filled('customer_id')) {
+            $q->where('credit_notes.customer_id', $request->customer_id);
+        }
+        if ($request->filled('employee_id') || $request->filled('warehouse_id') || ($request->user()?->isSalesScoped())) {
+            $scope = Invoice::query();
+            $this->applyOwnSalesScope($scope, $request);
+            if ($request->filled('employee_id')) {
+                $scope->where('assigned_employee_id', $request->employee_id);
+            }
+            if ($request->filled('warehouse_id')) {
+                $scope->where('warehouse_id', $request->warehouse_id);
+            }
+            $q->whereIn('credit_notes.invoice_id', $scope->select('invoices.id'));
+        }
+
+        $row = $q->selectRaw('COUNT(*) as c, COALESCE(SUM(total),0) as t, COALESCE(SUM(tax),0) as x')->first();
+        $total = (float) $row->t;
+        $tax = (float) $row->x;
+
+        return [
+            'returns_count' => (int) $row->c,
+            'returns_total' => round($total, 5),
+            'returns_tax' => round($tax, 5),
         ];
     }
 

@@ -24,6 +24,21 @@
                 <el-checkbox v-model="settings.showPrices">{{ $t('rc_print_show_prices') }}</el-checkbox>
                 <el-checkbox v-model="settings.showSignatures">{{ $t('po_show_signatures') }}</el-checkbox>
             </div>
+            <div class="rp-toolbar-group">
+                <el-radio-group v-model="settings.paper" size="small">
+                    <el-radio-button label="A4">A4</el-radio-button>
+                    <el-radio-button label="A5">A5</el-radio-button>
+                </el-radio-group>
+                <el-radio-group v-model="settings.orientation" size="small">
+                    <el-radio-button label="portrait">{{ $t('rc_print_portrait') }}</el-radio-button>
+                    <el-radio-button label="landscape">{{ $t('rc_print_landscape') }}</el-radio-button>
+                </el-radio-group>
+                <el-radio-group v-model="settings.zoom" size="small">
+                    <el-radio-button :label="85">85%</el-radio-button>
+                    <el-radio-button :label="100">100%</el-radio-button>
+                    <el-radio-button :label="115">115%</el-radio-button>
+                </el-radio-group>
+            </div>
         </div>
 
         <div v-loading="loading" class="rp-stage">
@@ -242,6 +257,9 @@ const settings = reactive({
     showContacts: true,
     showPrices: true,
     showSignatures: true,
+    paper: 'A4',
+    orientation: 'portrait',
+    zoom: 100,
 });
 
 const receipt = ref(null);
@@ -287,15 +305,15 @@ watch(() => [props.modelValue, props.receiptId], async ([open, id]) => {
     }
 }, { immediate: true });
 
-const PRINT_STYLES = `
-    @page { size: A4 portrait; margin: 0 !important; }
+const buildPrintStyles = () => `
+    @page { size: ${settings.paper} ${settings.orientation}; margin: 0 !important; }
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; box-sizing: border-box !important; }
     html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; color: #0f172a !important; direction: rtl !important; height: auto !important; overflow: visible !important; }
     a[href]:after, abbr[title]:after { content: none !important; }
     .brand-domain-badge, .domain-badge { display: none !important; }
     /* A print stylesheet another screen left loaded may hide every element. */
     #${SHEET_ID}, #${SHEET_ID} * { visibility: visible !important; }
-    #${SHEET_ID} { width: 100% !important; margin: 0 !important; padding: 10mm 12mm !important; border: none !important; border-radius: 0 !important; box-shadow: none !important; }
+    #${SHEET_ID} { width: 100% !important; margin: 0 !important; padding: 10mm 12mm !important; zoom: ${settings.zoom / 100}; border: none !important; border-radius: 0 !important; box-shadow: none !important; }
 `;
 
 const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -320,7 +338,7 @@ const print = async () => {
         doc.open();
         doc.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
             <base href="${window.location.origin}/"><title>${title}</title>
-            ${styles}<style>${PRINT_STYLES}</style>
+            ${styles}<style>${buildPrintStyles()}</style>
             </head><body>${sheet.outerHTML}</body></html>`);
         doc.close();
 

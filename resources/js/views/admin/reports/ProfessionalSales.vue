@@ -1261,6 +1261,8 @@ const invoiceStatCards = computed(() => [
     { key: 'paid_amount', label: t('paid_amount'), value: invoiceSummary.value.paid_amount || 0, icon: Wallet, format: 'currency', color: 'teal' },
     { key: 'due_amount', label: t('due_amount'), value: invoiceSummary.value.due_amount || 0, icon: Warning, format: 'currency', color: 'danger' },
     { key: 'average_invoice_value', label: t('average_invoice_value'), value: invoiceSummary.value.average_invoice_value || 0, icon: TrendCharts, format: 'currency', color: 'purple' },
+    { key: 'returns_total', label: t('sr_sales_returns'), value: invoiceSummary.value.returns_total || 0, icon: Warning, format: 'currency', color: 'danger' },
+    { key: 'net_after_returns', label: t('sr_net_after_returns'), value: Number(invoiceSummary.value.total_invoiced || 0) - Number(invoiceSummary.value.returns_total || 0), icon: Coin, format: 'currency', color: 'success' },
     // What a rep is usually chased on: how much of what they sold has come in.
     ...(isRep.value ? [{ key: 'collection_rate', label: t('sr_collection_rate'), value: collectionRate.value, icon: PieChart, format: 'percent', color: 'indigo' }] : []),
 ]);
