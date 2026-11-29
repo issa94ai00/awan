@@ -397,6 +397,9 @@
                     <span v-if="!isEdit && draftSavedAt" class="pf-kbd-hint"><i class="fas fa-circle-check"></i>&nbsp;{{ $t('sinv_draft_saved', { time: draftSavedAt }) }}</span>
                     <span class="pf-kbd-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd><template v-if="!isEdit"> · <kbd>F2</kbd> {{ $t('search') }} · <kbd>F4</kbd> {{ $t('pqa_button') }}</template></span>
                     <el-button @click="confirmClose()">{{ $t('cancel') }}</el-button>
+                    <el-button v-if="!isEdit" :disabled="saving" @click="saveDraftAndClose">
+                        <i class="fas fa-floppy-disk"></i>&nbsp;{{ $t('sinv_save_draft') }}
+                    </el-button>
                     <el-button type="primary" :loading="saving" @click="save">
                         <i class="fas fa-truck-ramp-box"></i>&nbsp;{{ isEdit ? $t('save') : $t('save_receipt') }}
                     </el-button>
@@ -1035,6 +1038,14 @@ const saveDraft = () => {
         draftSavedAt.value = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     }).catch(() => {});
     return draftBusy;
+};
+
+const saveDraftAndClose = async () => {
+    if (!hasDraftableData()) return ElMessage.warning(t('sinv_save_draft'));
+    clearTimeout(draftTimer);
+    await saveDraft();
+    ElMessage.success(t('sinv_draft_saved_success'));
+    visible.value = false;
 };
 
 const loadDraft = async (id) => {
