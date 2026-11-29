@@ -49,8 +49,41 @@
             </el-card>
         </AdminStatGrid>
 
+        <div class="status-tabs" role="tablist">
+            <button type="button" role="tab" class="status-tab" :class="{ 'is-on': tab === 'receipts' }" :aria-selected="tab === 'receipts'" @click="tab = 'receipts'">
+                {{ $t('receipts') }} <span class="status-tab-count">{{ store.pagination.total }}</span>
+            </button>
+            <button type="button" role="tab" class="status-tab" :class="{ 'is-on': tab === 'drafts' }" :aria-selected="tab === 'drafts'" @click="openDraftsTab">
+                {{ $t('rc_drafts') }} <span class="status-tab-count">{{ drafts.length }}</span>
+            </button>
+        </div>
+
+        <el-card v-if="tab === 'drafts'" shadow="hover" class="table-panel">
+            <el-table v-if="drafts.length" :data="drafts" row-key="id" style="width: 100%" stripe class="custom-table">
+                <el-table-column :label="$t('supplier')">
+                    <template #default="{ row }">{{ row.supplier_name || '-' }}</template>
+                </el-table-column>
+                <el-table-column :label="$t('items')" width="110" align="center">
+                    <template #default="{ row }">{{ row.items_count }}</template>
+                </el-table-column>
+                <el-table-column :label="$t('rc_draft_saved_at')" width="190" align="center">
+                    <template #default="{ row }">{{ fmtDraftDate(row.updated_at) }}</template>
+                </el-table-column>
+                <el-table-column :label="$t('actions')" width="200" align="center">
+                    <template #default="{ row }">
+                        <el-button size="small" type="primary" plain @click="continueDraft(row)"><i class="fas fa-pen"></i> {{ $t('rc_draft_continue') }}</el-button>
+                        <el-button size="small" type="danger" plain @click="discardDraft(row)"><i class="fas fa-trash"></i></el-button>
+                    </template>
+                </el-table-column>
+            </el-table>
+            <div v-else class="empty-state-box">
+                <i class="fas fa-receipt empty-icon"></i>
+                <p>{{ $t('rc_no_drafts') }}</p>
+            </div>
+        </el-card>
+
         <!-- Table Panel -->
-        <el-card shadow="hover" class="table-panel">
+        <el-card v-show="tab === 'receipts'" shadow="hover" class="table-panel">
             <template #header>
                 <div class="card-header">
                     <span><i class="fas fa-list text-muted"></i> {{ $t('list_of_receipts') }}</span>
@@ -385,7 +418,7 @@
         <PurchaseReceiptPrintDialog v-model="printVisible" :receipt-id="printReceiptId" />
 
         <!-- Create / edit: the receipt workspace (lines beside the catalogue). -->
-        <PurchaseReceiptForm ref="receiptFormRef" @saved="onReceiptSaved" />
+        <PurchaseReceiptForm ref="receiptFormRef" @saved="onReceiptSaved" @closed="readDraft" />
 
         <!-- Paying what is left on a receipt: a supplier payment linked to it. -->
         <el-dialog v-model="payDialog.visible" :title="$t('rc_pay_remaining')" width="440px" append-to-body>
@@ -429,7 +462,7 @@ import { usePurchaseReceiptsStore } from '@/stores/purchaseReceipts';
 import { useSuppliersStore } from '@/stores/suppliers';
 import { useAuthStore } from '@/stores/auth';
 import { useInventoryStore } from '@/stores/inventory';
-import { purchaseReceiptsApi } from '@/api/purchaseReceipts';
+import { purchaseReceiptsApi, receiptDraftsApi } from '@/api/purchaseReceipts';
 import { formatMoney, formatUnitPrice } from '@/utils/currency';
 import { Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -560,6 +593,21 @@ const openDetailDrawer = async (id) => {
     }
 };
 
+/* Drafts: unfinished new receipts, kept on the server per user. */
+const tab = ref('receipts');
+const drafts = ref([]);
+const readDraft = async () => {
+    try { drafts.value = (await receiptDraftsApi.list()).data?.data || []; } catch { /* keep last list */ }
+};
+const openDraftsTab = () => { readDraft(); tab.value = 'drafts'; };
+const continueDraft = (row) => receiptFormRef.value?.openCreate(row.id);
+const discardDraft = async (row) => {
+    try { await ElMessageBox.confirm(t('rc_draft_discard_confirm'), t('rc_drafts'), { type: 'warning' }); } catch { return; }
+    try { await receiptDraftsApi.remove(row.id); } catch { return; }
+    readDraft();
+};
+const fmtDraftDate = (v) => (v ? new Date(v).toLocaleString('en-GB') : '');
+
 const openCreateDrawer = () => receiptFormRef.value?.openCreate();
 const openEditDrawer = (id) => receiptFormRef.value?.openEdit(id);
 
@@ -651,6 +699,7 @@ onMounted(() => {
     window.addEventListener('resize', onResize);
     // A purchase order's detail links here with ?search=<receipt number>.
     if (route.query.search) searchQuery.value = String(route.query.search);
+    readDraft();
     loadReceipts(1);
     suppliersStore.fetchSuppliers().catch(() => {});
     inventoryStore.fetchSummary().catch(() => {});
@@ -665,6 +714,13 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.status-tabs { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.9rem; }
+.status-tab { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.85rem; color: #475569; }
+.status-tab:hover { background: #f1f5f9; }
+.status-tab.is-on { background: #0f172a; color: #fff; }
+.status-tab:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.status-tab-count { font-size: 0.72rem; font-weight: 700; background: rgba(100, 116, 139, 0.14); border-radius: 999px; padding: 0 0.45rem; min-width: 1.2rem; text-align: center; }
+.status-tab.is-on .status-tab-count { background: rgba(255, 255, 255, 0.2); }
 .drawer-print-bar {
     display: flex;
     justify-content: flex-end;

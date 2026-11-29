@@ -25,3 +25,11 @@ export const purchaseReceiptsApi = {
         return api.delete(`/purchase-receipts/${id}`);
     }
 };
+
+export const receiptDraftsApi = {
+    list() { return api.get('/purchase-receipt-drafts'); },
+    get(id) { return api.get(`/purchase-receipt-drafts/${id}`); },
+    create(form) { return api.post('/purchase-receipt-drafts', { form }); },
+    update(id, form) { return api.put(`/purchase-receipt-drafts/${id}`, { form }); },
+    remove(id) { return api.delete(`/purchase-receipt-drafts/${id}`); },
+};

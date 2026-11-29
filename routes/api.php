@@ -34,6 +34,7 @@ use App\Http\Controllers\Api\Field\FieldReplenishmentController;
 use App\Http\Controllers\Api\Field\FieldSessionController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\PurchaseReceiptController;
+use App\Http\Controllers\Api\PurchaseReceiptDraftController;
 use App\Http\Controllers\Api\PayrollController;
 use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\EmployeeCommissionController;
@@ -864,6 +865,11 @@ Route::prefix('v1')->middleware('web')->group(function () {
         Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->name('api.expenses.destroy');
 
         // Purchase Receipts (إيصالات استلام)
+        Route::get('/purchase-receipt-drafts', [PurchaseReceiptDraftController::class, 'index']);
+        Route::post('/purchase-receipt-drafts', [PurchaseReceiptDraftController::class, 'store']);
+        Route::get('/purchase-receipt-drafts/{id}', [PurchaseReceiptDraftController::class, 'show']);
+        Route::put('/purchase-receipt-drafts/{id}', [PurchaseReceiptDraftController::class, 'update']);
+        Route::delete('/purchase-receipt-drafts/{id}', [PurchaseReceiptDraftController::class, 'destroy']);
         Route::get('/purchase-receipts', [PurchaseReceiptController::class, 'index'])->name('api.purchase-receipts.index');
         Route::post('/purchase-receipts', [PurchaseReceiptController::class, 'store'])->name('api.purchase-receipts.store');
         Route::get('/purchase-receipts/{receipt}', [PurchaseReceiptController::class, 'show'])->name('api.purchase-receipts.show');

@@ -436,7 +436,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { useAuthStore } from '@/stores/auth';
 import { useSuppliersStore } from '@/stores/suppliers';
 import { useInventoryStore } from '@/stores/inventory';
-import { purchaseReceiptsApi } from '@/api/purchaseReceipts';
+import { purchaseReceiptsApi, receiptDraftsApi } from '@/api/purchaseReceipts';
 import { purchaseOrdersApi } from '@/api/purchaseOrders';
 import { categoriesApi } from '@/api/categories';
 import { baseCurrencyCode, formatMoney } from '@/utils/currency';
@@ -451,7 +451,7 @@ import SupplierQuickAddDialog from '@/components/admin/purchases/SupplierQuickAd
 import ProductQuickAdd from '@/components/admin/sales/ProductQuickAdd.vue';
 import './purchase-form.css';
 
-const emit = defineEmits(['saved']);
+const emit = defineEmits(['saved', 'closed']);
 
 const { t, locale } = useI18n();
 const authStore = useAuthStore();
@@ -1004,11 +1004,12 @@ const focusBlocker = (b) => {
     if (b.target === 'supplier') supplierRef.value?.focus?.();
 };
 
-/* Draft autosave (browser-local, one draft for new receipts) ---------- */
+/* Draft autosave (server-side, one row per unfinished new receipt) ---- */
 
-const DRAFT_KEY = 'receipt-draft';
 let draftTracking = false;
 let draftTimer = null;
+let draftId = null;
+let draftBusy = Promise.resolve();
 const draftSavedAt = ref('');
 
 const hasDraftableData = () => !!(form.supplier_id || form.items.length || form.notes);
@@ -1016,41 +1017,41 @@ const hasDraftableData = () => !!(form.supplier_id || form.items.length || form.
 const clearDraft = () => {
     clearTimeout(draftTimer);
     draftSavedAt.value = '';
-    try { localStorage.removeItem(DRAFT_KEY); } catch { /* storage unavailable */ }
+    const id = draftId;
+    draftId = null;
+    if (!id) return;
+    draftBusy = draftBusy.then(() => receiptDraftsApi.remove(id)).catch(() => {});
 };
 
 const saveDraft = () => {
-    if (isEdit.value || !draftTracking) return;
-    if (!hasDraftableData()) return clearDraft();
-    try {
-        localStorage.setItem(DRAFT_KEY, JSON.stringify({ saved_at: Date.now(), form: { ...form } }));
+    if (isEdit.value || !draftTracking) return draftBusy;
+    if (!hasDraftableData()) { clearDraft(); return draftBusy; }
+    const payload = { ...form, items: form.items.map((l) => ({ ...l })) };
+    // Serialised so a slow first save cannot be followed by a second create.
+    draftBusy = draftBusy.then(async () => {
+        if (!draftTracking) return;
+        const res = draftId ? await receiptDraftsApi.update(draftId, payload) : await receiptDraftsApi.create(payload);
+        draftId = res.data?.data?.id ?? draftId;
         draftSavedAt.value = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    } catch { /* storage full or unavailable */ }
+    }).catch(() => {});
+    return draftBusy;
 };
 
-const restoreDraft = async () => {
-    let draft = null;
-    try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { /* corrupt */ }
-    if (!draft?.form || !(draft.form.supplier_id || draft.form.items?.length)) return;
-    try {
-        await ElMessageBox.confirm(t('rc_draft_restore_msg'), t('rc_draft_found'), {
-            type: 'info',
-            confirmButtonText: t('rc_draft_restore'),
-            cancelButtonText: t('rc_draft_discard'),
-            distinguishCancelAndClose: true,
-        });
-    } catch (action) {
-        if (action === 'cancel') clearDraft();
-        return;
-    }
-    const d = draft.form;
-    Object.assign(form, d, { items: (d.items || []).map((l) => newLine(l)) });
+const loadDraft = async (id) => {
+    let d = null;
+    try { d = (await receiptDraftsApi.get(id)).data?.data; } catch { return; }
+    if (!d?.payload) return;
+    draftId = d.id;
+    const f = d.payload;
+    Object.assign(form, f, { items: (f.items || []).map((l) => newLine(l)) });
     if (form.supplier_id) await loadSupplierOrders(form.supplier_id).catch(() => {});
     if (form.purchase_order_id) await applyOrder(form.purchase_order_id, { askBeforeReplacing: false }).catch(() => {});
     // applyOrder may refill lines; keep the draft's own.
-    form.items = (d.items || []).map((l) => newLine(l));
-    draftSavedAt.value = new Date(draft.saved_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    form.items = (f.items || []).map((l) => newLine(l));
+    draftSavedAt.value = new Date(d.updated_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 };
+
+watch(visible, (v) => { if (!v) draftBusy.then(() => emit('closed')); });
 
 watch(form, () => {
     if (isEdit.value || !draftTracking || !visible.value) return;
@@ -1072,7 +1073,7 @@ const confirmClose = async (done) => {
     const close = () => (typeof done === 'function' ? done() : (visible.value = false));
     if (saving.value) return;
     // New receipts are autosaved as a draft: close without asking.
-    if (!isEdit.value) { saveDraft(); clearTimeout(draftTimer); return close(); }
+    if (!isEdit.value) { clearTimeout(draftTimer); await saveDraft(); return close(); }
     if (!isDirty()) return close();
     try {
         await ElMessageBox.confirm(t('rc_unsaved_changes'), t('cancel'), {
@@ -1114,10 +1115,12 @@ const reset = () => {
     snapshot = '';
 };
 
-const openCreate = async () => {
+const openCreate = async (resumeDraftId = null) => {
     reset();
+    draftId = null;
+    draftTracking = false;
     visible.value = true;
-    await restoreDraft();
+    if (typeof resumeDraftId === 'number') await loadDraft(resumeDraftId);
     await markClean();
     draftTracking = true;
 };
@@ -1125,6 +1128,7 @@ const openCreate = async () => {
 // From a request's "receive" button: opens already filled from it.
 const openCreateForOrder = async (orderId) => {
     reset();
+    draftId = null;
     draftTracking = false;
     visible.value = true;
     loading.value = true;
