@@ -162,6 +162,55 @@ class InventoryAllocationService
     }
 
     /**
+     * Allocate specific serial numbers
+     */
+    public function allocateSerialNumbers(array $serialNumbers, int $productId, int $warehouseId, ?int $variantId = null): Collection
+    {
+        $allocations = collect();
+
+        foreach ($serialNumbers as $serialNumber) {
+            $serial = \App\Models\ProductSerialNumber::bySerialNumber($serialNumber)
+                ->byProduct($productId)
+                ->byWarehouse($warehouseId)
+                ->inStock()
+                ->first();
+
+            if ($serial) {
+                $serial->reserve();
+                $allocations->push([
+                    'serial_id' => $serial->id,
+                    'serial_number' => $serial->serial_number,
+                    'batch_id' => $serial->batch_id,
+                ]);
+            }
+        }
+
+        return $allocations;
+    }
+
+    /**
+     * Release allocated inventory
+     */
+    public function releaseAllocation(array $allocations): void
+    {
+        foreach ($allocations as $allocation) {
+            if (isset($allocation['batch_id'])) {
+                $batch = \App\Models\ProductBatch::find($allocation['batch_id']);
+                if ($batch) {
+                    $batch->release($allocation['quantity']);
+                }
+            }
+
+            if (isset($allocation['serial_id'])) {
+                $serial = \App\Models\ProductSerialNumber::find($allocation['serial_id']);
+                if ($serial) {
+                    $serial->releaseReservation();
+                }
+            }
+        }
+    }
+
+    /**
      * Check if sufficient inventory is available
      */
     public function checkAvailability(int $productId, int $quantity, int $warehouseId, ?int $variantId = null): bool
