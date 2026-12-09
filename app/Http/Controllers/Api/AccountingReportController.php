@@ -1834,17 +1834,22 @@ class AccountingReportController extends Controller
     /** Entries whose own lines do not add up — these break every report. */
     private function unbalancedEntries(string $fromDate, string $toDate): array
     {
-        return JournalEntryHeader::query()
-            ->whereBetween(DB::raw('DATE(entry_date)'), [$fromDate, $toDate])
-            ->whereHas('lines')
-            ->withSum('lines as sum_debit', 'debit')
-            ->withSum('lines as sum_credit', 'credit')
+        // One grouped pass over the lines. This used to be `whereHas` plus two
+        // correlated `withSum` subqueries per header, hydrating every entry in
+        // the window as a model just to compare two sums.
+        return DB::table('journal_entry_headers as h')
+            ->join('journal_entry_lines as l', 'l.journal_entry_header_id', '=', 'h.id')
+            ->whereNull('h.deleted_at')
+            ->whereBetween(DB::raw('DATE(h.entry_date)'), [$fromDate, $toDate])
+            ->groupBy('h.id', 'h.entry_number', 'h.entry_date')
+            ->havingRaw('ABS(COALESCE(SUM(l.debit),0) - COALESCE(SUM(l.credit),0)) > ?', [self::EPSILON])
+            ->orderBy('h.id')
+            ->selectRaw('h.id, h.entry_number, h.entry_date, COALESCE(SUM(l.debit),0) sum_debit, COALESCE(SUM(l.credit),0) sum_credit')
             ->get()
-            ->filter(fn ($h) => abs((float) $h->sum_debit - (float) $h->sum_credit) > self::EPSILON)
             ->map(fn ($h) => [
                 'id' => $h->id,
                 'entry_number' => $h->entry_number,
-                'entry_date' => optional($h->entry_date)->toDateString(),
+                'entry_date' => $h->entry_date ? \Illuminate\Support\Carbon::parse($h->entry_date)->toDateString() : null,
                 'debit' => round((float) $h->sum_debit, 2),
                 'credit' => round((float) $h->sum_credit, 2),
                 'difference' => round((float) $h->sum_debit - (float) $h->sum_credit, 2),
