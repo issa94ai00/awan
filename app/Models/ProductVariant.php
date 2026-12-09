@@ -22,6 +22,7 @@ class ProductVariant extends Model
         'color',
         'size',
         'material',
+        'quality_grade',
         'specs',
     ];
 

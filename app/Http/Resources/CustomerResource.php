@@ -37,6 +37,8 @@ class CustomerResource extends JsonResource
             'state' => $this->state,
             'country' => $this->country,
             'postal_code' => $this->postal_code,
+            'latitude' => $this->latitude !== null ? (float) $this->latitude : null,
+            'longitude' => $this->longitude !== null ? (float) $this->longitude : null,
             'currency' => $this->currency,
             'total_purchases' => (float) $this->total_purchases,
             'last_purchase_at' => $this->last_purchase_at?->format('Y-m-d'),

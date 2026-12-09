@@ -194,6 +194,7 @@ class ProductResource extends JsonResource
                     'size' => $variant->size,
                     'color' => $variant->color,
                     'material' => $variant->material,
+                    'quality_grade' => $variant->quality_grade,
                     'label' => $variant->label,
                     'specs' => $variant->specs ?? [],
                     'price' => $variant->price,

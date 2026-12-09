@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderStatusHistory;
 use App\Models\Employee;
+use App\Rules\PhoneNumber;
 use App\Services\Accounting\LedgerPostingService;
 use App\Services\Field\BranchOrderSourcingService;
 use App\Services\Field\FieldScope;
@@ -359,7 +360,7 @@ class FieldOrderController extends Controller
             'warehouse_id' => 'nullable|integer|exists:warehouses,id',
             'customer_id' => 'nullable|integer|exists:customers,id',
             'customer_name' => 'required_without:customer_id|nullable|string|max:255',
-            'customer_phone' => 'required_without:customer_id|nullable|string|max:30',
+            'customer_phone' => ['required_without:customer_id', 'nullable', 'string', 'max:30', new PhoneNumber],
             'fulfillment_type' => 'nullable|in:ship,pickup,delivery',
             'expected_delivery' => 'nullable|date',
             'shipping_address' => 'nullable|string|max:500',

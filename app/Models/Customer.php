@@ -38,6 +38,8 @@ class Customer extends Model
         'state',
         'country',
         'postal_code',
+        'latitude',
+        'longitude',
         'currency',
         'total_purchases',
         'last_purchase_at',
@@ -49,6 +51,8 @@ class Customer extends Model
     protected $casts = [
         'balance' => 'decimal:5',
         'credit_limit' => 'decimal:5',
+        'latitude' => 'decimal:7',
+        'longitude' => 'decimal:7',
         'total_purchases' => 'decimal:5',
         'last_purchase_at' => 'date',
     ];

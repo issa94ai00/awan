@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\OrderAllocationController;
 use App\Http\Controllers\Api\QuoteController;
 use App\Http\Controllers\Api\SalesOrderController;
 use App\Http\Controllers\Api\SalesReportController;
+use App\Http\Controllers\Api\Field\FieldCustomerController;
 use App\Http\Controllers\Api\Field\FieldInventoryController;
 use App\Http\Controllers\Api\Field\FieldOrderController;
 use App\Http\Controllers\Api\Field\FieldReplenishmentController;
@@ -298,6 +299,11 @@ Route::prefix('v1')->middleware('web')->group(function () {
          */
         Route::prefix('field')->group(function () {
             Route::get('/me', [FieldSessionController::class, 'me'])->name('api.field.me');
+
+            // Customers: opened here so an offline queue can replay the creation
+            // before the order that needs it (Idempotency-Key makes a retry safe).
+            Route::post('/customers', [FieldCustomerController::class, 'store'])->name('api.field.customers.store');
+            Route::put('/customers/{customer}/location', [FieldCustomerController::class, 'location'])->whereNumber('customer')->name('api.field.customers.location');
 
             Route::get('/inventory', [FieldInventoryController::class, 'index'])->name('api.field.inventory');
             Route::get('/inventory/movements', [FieldInventoryController::class, 'movements'])->name('api.field.inventory.movements');
