@@ -1109,6 +1109,9 @@ Route::prefix('v1')->middleware('web')->group(function () {
             // Overview (نظرة عامة) — the BI landing screen's whole card row.
             Route::get('/overview', [AnalyticsController::class, 'getOverview'])->name('api.analytics.overview');
 
+            // Management KPIs from the ERP study (accuracy, DSO, cycle times, dead stock, margin, clean posting).
+            Route::get('/kpis', [\App\Http\Controllers\Api\KpiController::class, 'index'])->name('api.analytics.kpis');
+
             // CSV export per domain (تصدير). Declared before the domain routes
             // so `export` is never swallowed as a path segment.
             Route::get('/export/{domain}', [AnalyticsController::class, 'export'])
