@@ -191,11 +191,22 @@ class InventoryAllocationService
      */
     public function releaseAllocation(array $allocations): void
     {
+        // `allocate()` takes a batch hold and a warehouse-level hold together,
+        // so both come off together: the batch holds here, and one warehouse
+        // release per product/warehouse/variant for the batch quantity freed.
+        $freed = [];
+
         foreach ($allocations as $allocation) {
             if (isset($allocation['batch_id'])) {
                 $batch = \App\Models\ProductBatch::find($allocation['batch_id']);
                 if ($batch) {
+                    $before = (int) $batch->quantity_reserved;
                     $batch->release($allocation['quantity']);
+                    $released = $before - (int) $batch->quantity_reserved;
+                    if ($released > 0) {
+                        $key = $batch->product_id . ':' . $batch->warehouse_id . ':' . ($batch->product_variant_id ?? 0);
+                        $freed[$key] = ($freed[$key] ?? 0) + $released;
+                    }
                 }
             }
 
@@ -205,6 +216,12 @@ class InventoryAllocationService
                     $serial->releaseReservation();
                 }
             }
+        }
+
+        foreach ($freed as $key => $quantity) {
+            [$productId, $warehouseId, $variantId] = array_map('intval', explode(':', $key));
+            app(\App\Services\Inventory\InventoryService::class)
+                ->release($productId, $quantity, $warehouseId, $variantId ?: null);
         }
     }
 

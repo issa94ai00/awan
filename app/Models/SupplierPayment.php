@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class SupplierPayment extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
     use RecordsInBaseCurrency;
     use SoftDeletes;
 

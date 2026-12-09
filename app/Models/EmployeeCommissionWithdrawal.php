@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class EmployeeCommissionWithdrawal extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
     use SoftDeletes;
 
     protected $fillable = [

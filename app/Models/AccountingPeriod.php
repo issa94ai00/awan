@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class AccountingPeriod extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
 
     protected $fillable = [
         'name',

@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Invoice extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
     use RecordsInBaseCurrency;
 
     protected $fillable = [

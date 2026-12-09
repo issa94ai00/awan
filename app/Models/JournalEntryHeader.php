@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class JournalEntryHeader extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
     use SoftDeletes;
 
     protected $fillable = [
