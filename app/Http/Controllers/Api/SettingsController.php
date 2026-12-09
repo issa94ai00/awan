@@ -139,6 +139,9 @@ class SettingsController extends Controller
             'settings.site_description_en' => 'nullable|string|max:1000',
             'settings.show_site_name' => 'sometimes|boolean',
             'settings.show_product_price' => 'sometimes|boolean',
+            // Field app: refuse lines for products with variants that name none.
+            // Deliberately not in $booleanFields — an absent value must leave it alone.
+            'settings.field_require_variant' => 'sometimes|boolean',
             'settings.default_currency' => ['nullable', 'string', Rule::in($availableCurrencies)],
             'settings.default_language' => ['nullable', 'in:'.implode(',', $availableLanguages)],
             'settings.timezone' => ['nullable', 'in:'.implode(',', $availableTimezones)],

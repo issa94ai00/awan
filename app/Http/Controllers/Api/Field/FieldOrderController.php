@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderStatusHistory;
+use App\Models\Setting;
 use App\Models\Employee;
 use App\Rules\PhoneNumber;
 use App\Services\Accounting\LedgerPostingService;
@@ -413,34 +414,58 @@ class FieldOrderController extends Controller
     }
 
     /**
+     * Whether every line names a variant it is allowed to.
+     *
      * A variant sent with a line has to belong to that line's product, or the
-     * order would be priced and costed from somebody else's colour. Answers with
-     * the 422 to return, or null when every line is consistent.
+     * order would be priced and costed from somebody else's colour. And when the
+     * `field_require_variant` setting is on, a product that has variants cannot
+     * be sold without choosing one — otherwise a phone could sell "the tile"
+     * and leave the office to guess the colour.
+     *
+     * Answers with the 422 to return, or null when every line is consistent.
      *
      * @param  array<int,array<string,mixed>>  $items
      */
     private function variantMismatch(array $items): ?JsonResponse
     {
         $ids = collect($items)->pluck('product_variant_id')->filter()->unique()->all();
-        if ($ids === []) {
-            return null;
-        }
-
-        $owner = ProductVariant::whereIn('id', $ids)->pluck('product_id', 'id');
+        $owner = $ids === [] ? collect() : ProductVariant::whereIn('id', $ids)->pluck('product_id', 'id');
 
         foreach ($items as $index => $item) {
             $variantId = $item['product_variant_id'] ?? null;
             if ($variantId && (int) $owner->get((int) $variantId) !== (int) $item['product_id']) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'المتغير المختار لا يخص هذا الصنف.',
-                    'errors' => ["items.{$index}.product_variant_id" => ['المتغير لا يخص الصنف المحدد.']],
-                    'data' => null,
-                ], 422);
+                return $this->variantRefusal('المتغير المختار لا يخص هذا الصنف.', $index, 'variant_mismatch');
+            }
+        }
+
+        if (self::requiresVariant()) {
+            $withVariants = ProductVariant::whereIn('product_id', collect($items)->pluck('product_id')->unique()->all())
+                ->distinct()->pluck('product_id')->flip();
+
+            foreach ($items as $index => $item) {
+                if (empty($item['product_variant_id']) && $withVariants->has((int) $item['product_id'])) {
+                    return $this->variantRefusal('هذا الصنف له متغيرات (لون/مقاس/درجة)؛ اختر واحداً منها.', $index, 'variant_required');
+                }
             }
         }
 
         return null;
+    }
+
+    /** The `field_require_variant` setting: sell nothing with variants without choosing one. */
+    public static function requiresVariant(): bool
+    {
+        return filter_var(Setting::get('field_require_variant', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    private function variantRefusal(string $message, int $index, string $reason): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'message' => $message,
+            'errors' => ["items.{$index}.product_variant_id" => [$message]],
+            'data' => ['reason' => $reason],
+        ], 422);
     }
 
     /**

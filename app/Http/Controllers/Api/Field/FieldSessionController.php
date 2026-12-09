@@ -36,6 +36,10 @@ class FieldSessionController extends Controller
                     'is_home' => $w->id === $scope->homeWarehouseId(),
                 ])->values(),
                 'summary' => $this->summary($warehouseIds, $scope),
+                // What the app must enforce before it offers a line to the server.
+                'settings' => [
+                    'require_variant' => FieldOrderController::requiresVariant(),
+                ],
             ],
         ]);
     }

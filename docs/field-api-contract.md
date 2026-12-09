@@ -9,6 +9,8 @@ Generated from the live routes and controller validation rules by `php artisan f
 - `X-Device-Time: <ISO-8601>` on every request. The server stores it beside its own time and answers with `X-Server-Time` and `X-Clock-Skew-Seconds`.
 - `Idempotency-Key: <string ≤100>` on every write queued offline. The first response is stored for the same token + method + path + key and replayed on retries; 5xx and 401/408/409/419/429 are never stored. A request still in flight returns **409** — retry later.
 - Envelope: `{ success: bool, message?: string, data: ... }`. Validation failures are **422** with `errors`. Missing permission is **403**.
+- Order refusals (422) carry `data.reason`: `insufficient_stock`, `supply_confirmation_required` (answer by resending with `supply_from_main: true`, same `Idempotency-Key`), `variant_required`, `variant_mismatch`. Only 2xx responses are stored under a key, so a corrected retry with the same key runs again.
+- `GET /field/me` returns `data.settings.require_variant`. When true (admin setting `field_require_variant`), every order and preview line for a product that has variants must send `product_variant_id`.
 - Permission names below are Spatie permissions; admins bypass them.
 
 ## Endpoints

@@ -120,3 +120,74 @@ test('a line without a variant behaves as before', function () {
     expect($res->json('data.lines.0.product_variant_id'))->toBeNull()
         ->and($res->json('data.lines.0.unit_price'))->toEqual(100);
 });
+
+/* ---- strict variant mode (setting `field_require_variant`) ---- */
+
+test('by default a product with variants can still be sold without choosing one', function () {
+    ($this->stock)(10);
+
+    ($this->order)([['product_id' => $this->product->id, 'quantity' => 1]])->assertCreated();
+});
+
+test('strict mode refuses a line with no variant for a product that has variants', function () {
+    ($this->stock)(10);
+    \App\Models\Setting::set('field_require_variant', '1');
+
+    ($this->order)([['product_id' => $this->product->id, 'quantity' => 1]])
+        ->assertStatus(422)
+        ->assertJsonPath('data.reason', 'variant_required')
+        ->assertJsonStructure(['errors' => ['items.0.product_variant_id']]);
+
+    expect(SalesOrder::count())->toBe(0);
+});
+
+test('strict mode accepts a line that names its variant', function () {
+    ($this->stock)(10);
+    \App\Models\Setting::set('field_require_variant', '1');
+
+    ($this->order)([['product_id' => $this->product->id, 'product_variant_id' => $this->white->id, 'quantity' => 1]])
+        ->assertCreated();
+});
+
+test('strict mode leaves products without variants alone', function () {
+    \App\Models\Setting::set('field_require_variant', '1');
+    $plain = Product::create(['name_ar' => 'مادة', 'sku' => 'PLAIN', 'price' => 10, 'cost_price' => 5]);
+    WarehouseInventory::create([
+        'warehouse_id' => $this->branch->id, 'product_id' => $plain->id, 'quantity' => 5,
+        'available_quantity' => 5, 'reserved_quantity' => 0, 'damaged_quantity' => 0, 'quarantined_quantity' => 0,
+    ]);
+
+    ($this->order)([['product_id' => $plain->id, 'quantity' => 1]])->assertCreated();
+});
+
+test('strict mode also applies to the preview, so the app finds out before submitting', function () {
+    ($this->stock)(10);
+    \App\Models\Setting::set('field_require_variant', 'true');
+
+    $this->actingAs($this->seller, 'sanctum')->postJson('/api/v1/field/orders/preview', ['items' => [
+        ['product_id' => $this->product->id, 'quantity' => 1],
+    ]])->assertStatus(422)->assertJsonPath('data.reason', 'variant_required');
+});
+
+test('field/me tells the app whether variants are required', function () {
+    $me = fn () => $this->actingAs($this->seller, 'sanctum')->getJson('/api/v1/field/me')->assertOk();
+
+    expect($me()->json('data.settings.require_variant'))->toBeFalse();
+
+    \App\Models\Setting::set('field_require_variant', '1');
+    expect($me()->json('data.settings.require_variant'))->toBeTrue();
+});
+
+test('an admin can switch it on through the settings API, and saving other settings keeps it', function () {
+    $admin = User::factory()->admin()->create();
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/settings', ['settings' => ['field_require_variant' => '1']])->assertOk();
+    expect(\App\Http\Controllers\Api\Field\FieldOrderController::requiresVariant())->toBeTrue();
+
+    // An ordinary settings save that never mentions the flag must not reset it.
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/settings', ['settings' => ['site_name' => 'اسم جديد']])->assertOk();
+    expect(\App\Http\Controllers\Api\Field\FieldOrderController::requiresVariant())->toBeTrue();
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/settings', ['settings' => ['field_require_variant' => '0']])->assertOk();
+    expect(\App\Http\Controllers\Api\Field\FieldOrderController::requiresVariant())->toBeFalse();
+});
