@@ -18,14 +18,23 @@
                     </button>
                 </div>
             </div>
-            <div v-if="can('sales')" class="dash-hero-actions">
-                <el-button type="primary" :icon="DocumentAdd" @click="$router.push('/admin/sales/invoices/create')">
+            <div class="dash-hero-actions">
+                <el-button
+                    v-if="canAccessDiagnostics"
+                    type="warning"
+                    plain
+                    :icon="FirstAidKit"
+                    @click="activeTab = 'diagnostics'"
+                >
+                    {{ $t('system_diagnostics') || 'تشخيص النظام (ERD)' }}
+                </el-button>
+                <el-button v-if="can('sales')" type="primary" :icon="DocumentAdd" @click="$router.push('/admin/sales/invoices/create')">
                     {{ $t('dash_new_invoice') }}
                 </el-button>
-                <el-button :icon="Tickets" @click="$router.push('/admin/sales/sales-orders')">
+                <el-button v-if="can('sales')" :icon="Tickets" @click="$router.push('/admin/sales/sales-orders')">
                     {{ $t('sales_orders') }}
                 </el-button>
-                <el-button type="success" :icon="Checked" @click="paymentDialogVisible = true">
+                <el-button v-if="can('sales')" type="success" :icon="Checked" @click="paymentDialogVisible = true">
                     {{ $t('quick_payment') }}
                 </el-button>
             </div>
@@ -45,7 +54,7 @@
         </el-alert>
 
         <!-- System health snapshot (admins only; the endpoint is admin-gated) -->
-        <SystemHealthCard v-if="authStore.hasRole('admin')" />
+        <SystemHealthCard v-if="canAccessDiagnostics" @open-diagnostics="activeTab = 'diagnostics'" />
 
         <!-- ERP Features Dashboard Tabs -->
         <el-tabs v-model="activeTab" class="dashboard-tabs">
@@ -300,7 +309,18 @@
                 </template>
             </el-tab-pane>
 
-            <!-- 2. WAREHOUSE MANAGEMENT SYSTEM (WMS) TAB -->
+            <!-- 2. SYSTEM DIAGNOSTICS TAB (Based on ERD) -->
+            <el-tab-pane v-if="canAccessDiagnostics" name="diagnostics">
+                <template #label>
+                    <span class="tab-label">
+                        <el-icon><FirstAidKit /></el-icon>
+                        <span>{{ $t('system_diagnostics') || 'تشخيص النظام (ERD)' }}</span>
+                    </span>
+                </template>
+                <SystemDiagnosticsTab />
+            </el-tab-pane>
+
+            <!-- 3. WAREHOUSE MANAGEMENT SYSTEM (WMS) TAB -->
             <el-tab-pane v-if="can('wms')" name="wms">
                 <template #label>
                     <span class="tab-label">
@@ -795,7 +815,7 @@ import * as echarts from 'echarts';
 import {
     Box, ShoppingCart, User, TrendCharts, Wallet, Warning, Tickets, Tools,
     ChatLineRound, Cpu, Refresh, Money, Top, Bottom, ArrowLeft, ArrowRight,
-    DocumentAdd, Checked, Clock, Coin
+    DocumentAdd, Checked, Clock, Coin, FirstAidKit
 } from '@element-plus/icons-vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
@@ -808,6 +828,7 @@ import { formatCompact, formatPercent } from '@/utils/numberFormat';
 import { statusTagType, statusLabel } from '@/utils/sales';
 import DashboardSkeleton from '@/components/admin/DashboardSkeleton.vue';
 import SystemHealthCard from '@/components/admin/SystemHealthCard.vue';
+import SystemDiagnosticsTab from '@/components/admin/SystemDiagnosticsTab.vue';
 import QuickPaymentDialog from '@/components/admin/sales/QuickPaymentDialog.vue';
 
 const { t, locale } = useI18n();
@@ -877,9 +898,17 @@ const canRoute = (path) => {
     return can(featureForPath(path)) && (!permission || authStore.can(permission));
 };
 
+const canAccessDiagnostics = computed(() => !!(
+    authStore.isSuperAdmin ||
+    authStore.isMaster ||
+    authStore.hasRole('admin') ||
+    authStore.user?.is_admin
+));
+
 // Tab name => feature key that guards it. The overview tab is always shown.
 const TAB_FEATURES = {
     overview: null,
+    diagnostics: null,
     wms: 'wms',
     rma: 'rma',
     workflows: 'workflows',
@@ -887,11 +916,14 @@ const TAB_FEATURES = {
     analytics: 'bi_analytics',
 };
 const TABS = Object.keys(TAB_FEATURES);
-const isTabVisible = (tab) => TABS.includes(tab) && can(TAB_FEATURES[tab]);
+const isTabVisible = (tab) => {
+    if (tab === 'diagnostics') return canAccessDiagnostics.value;
+    return TABS.includes(tab) && can(TAB_FEATURES[tab]);
+};
 const activeTab = ref(isTabVisible(route.query.tab) ? route.query.tab : 'overview');
 
 // A feature switched off while the page is open closes its tab.
-watch(() => authStore.features, () => {
+watch(() => [authStore.features, canAccessDiagnostics.value], () => {
     if (!isTabVisible(activeTab.value)) activeTab.value = 'overview';
 });
 

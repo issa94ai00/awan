@@ -14,10 +14,22 @@ class SystemDiagnosticsController extends Controller
     /** Last run plus the score history; null snapshot until the first run. */
     public function index(): JsonResponse
     {
+        $latest = $this->diagnostics->latest() ?? [
+            'issues' => [],
+            'sections' => [],
+            'score' => null,
+            'generated_at' => null,
+            'duration_ms' => 0,
+            'totals' => ['critical' => 0, 'warning' => 0, 'info' => 0, 'error' => 0],
+            'erd' => $this->diagnostics->erdMeta(),
+        ];
+
         return response()->json([
             'success' => true,
-            'data' => ($this->diagnostics->latest() ?? ['issues' => [], 'sections' => [], 'score' => null, 'generated_at' => null])
-                + ['history' => $this->diagnostics->history()],
+            'data' => $latest + [
+                'history' => $this->diagnostics->history(),
+                'erd' => $latest['erd'] ?? $this->diagnostics->erdMeta(),
+            ],
         ]);
     }
 

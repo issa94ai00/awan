@@ -45,8 +45,32 @@ class SystemDiagnosticsService
     public function latest(): ?array
     {
         $file = $this->dir().'/latest.json';
+        if (! is_file($file)) {
+            return null;
+        }
 
-        return is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        $data = json_decode((string) file_get_contents($file), true);
+        if (is_array($data)) {
+            $data['erd'] = $this->erdMeta();
+        }
+
+        return $data;
+    }
+
+    /** Metadata regarding the generated public/erd.html file. */
+    public function erdMeta(): array
+    {
+        $erdFile = public_path('erd.html');
+        $hasErd = is_file($erdFile);
+        $mtime = $hasErd ? filemtime($erdFile) : null;
+        $size = $hasErd ? filesize($erdFile) : 0;
+
+        return [
+            'has_erd' => $hasErd,
+            'url' => '/erd.html',
+            'size_kb' => (int) round($size / 1024),
+            'updated_at' => $mtime ? date('Y-m-d H:i:s', $mtime) : null,
+        ];
     }
 
     /** Score history, oldest first. */
@@ -63,9 +87,15 @@ class SystemDiagnosticsService
      */
     public function run(): array
     {
-        $lock = Cache::lock('system-diagnostics-run', 180);
-        if (! $lock->get()) {
-            return $this->latest() ?? ['running' => true, 'issues' => [], 'sections' => [], 'score' => null];
+        $lock = null;
+        try {
+            $lock = Cache::lock('system-diagnostics-run', 180);
+            if (! $lock->get()) {
+                return ($this->latest() ?? ['running' => true, 'issues' => [], 'sections' => [], 'score' => null])
+                    + ['erd' => $this->erdMeta()];
+            }
+        } catch (\Throwable) {
+            $lock = null;
         }
 
         try {
@@ -134,9 +164,12 @@ class SystemDiagnosticsService
 
             $this->store($snapshot);
 
-            return $snapshot + ['history' => $this->history()];
+            return $snapshot + ['history' => $this->history(), 'erd' => $this->erdMeta()];
         } finally {
-            $lock->release();
+            try {
+                $lock?->release();
+            } catch (\Throwable) {
+            }
         }
     }
 
