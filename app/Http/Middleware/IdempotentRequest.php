@@ -16,17 +16,21 @@ use Symfony\Component\HttpFoundation\Response;
  * The app sends one `Idempotency-Key` per logical write; the first response
  * for that key is stored and returned as-is to every repeat.
  *
- * Scoped by the caller's bearer token (or IP when anonymous), method and path,
- * so a key can never surface another user's response. 5xx and auth/throttle
- * responses are not stored: those are the cases a retry should re-run.
+ * Scoped by the signed-in user (the bearer token, or IP, when there is none),
+ * method and path, so a key can never surface another user's response. By user
+ * rather than by token: the phone may log in again between the first attempt and
+ * the replay, and a new token must not turn a retry into a second order.
+ *
+ * Only successful (2xx) responses are stored. A failure — validation, a missing
+ * dependency, "update the app", "confirm the supply top-up" — wrote nothing, so
+ * the retry has to run again against the state of the world it finds. Storing it
+ * would replay the old refusal for a day and strand the queued operation.
  */
 class IdempotentRequest
 {
     private const TTL_SECONDS = 86400;
 
     private const LOCK_SECONDS = 60;
-
-    private const NOT_STORED = [401, 408, 409, 419, 429];
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -36,7 +40,7 @@ class IdempotentRequest
             return $next($request);
         }
 
-        $scope = $request->bearerToken() ?: 'ip:'.$request->ip();
+        $scope = $this->scope($request);
         $cacheKey = 'idem:'.sha1($scope.'|'.$request->method().'|'.$request->path().'|'.$key);
 
         if ($stored = Cache::get($cacheKey)) {
@@ -61,7 +65,7 @@ class IdempotentRequest
             $response = $next($request);
             $status = $response->getStatusCode();
 
-            if ($status < 500 && ! in_array($status, self::NOT_STORED, true)) {
+            if ($status >= 200 && $status < 300) {
                 Cache::put($cacheKey, [
                     'status' => $status,
                     'content' => $response->getContent(),
@@ -73,6 +77,25 @@ class IdempotentRequest
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Who a key belongs to: the signed-in user, else the raw token, else the IP.
+     * A failed lookup (database unreachable, token store missing) falls back to
+     * the token rather than failing the request here — authentication reports
+     * that problem properly further down.
+     */
+    private function scope(Request $request): string
+    {
+        try {
+            $user = $request->user('sanctum');
+        } catch (\Throwable) {
+            $user = null;
+        }
+
+        return $user
+            ? 'user:'.$user->getAuthIdentifier()
+            : ($request->bearerToken() ?: 'ip:'.$request->ip());
     }
 
     /**
