@@ -56,6 +56,9 @@
         <!-- System health snapshot (admins only; the endpoint is admin-gated) -->
         <SystemHealthCard v-if="canAccessDiagnostics" @open-diagnostics="activeTab = 'diagnostics'" />
 
+        <!-- Management KPIs (ERP study section 12) -->
+        <KpiCard v-if="canAccessDiagnostics" />
+
         <!-- ERP Features Dashboard Tabs -->
         <el-tabs v-model="activeTab" class="dashboard-tabs">
 
@@ -828,6 +831,7 @@ import { formatCompact, formatPercent } from '@/utils/numberFormat';
 import { statusTagType, statusLabel } from '@/utils/sales';
 import DashboardSkeleton from '@/components/admin/DashboardSkeleton.vue';
 import SystemHealthCard from '@/components/admin/SystemHealthCard.vue';
+import KpiCard from '@/components/admin/KpiCard.vue';
 import SystemDiagnosticsTab from '@/components/admin/SystemDiagnosticsTab.vue';
 import QuickPaymentDialog from '@/components/admin/sales/QuickPaymentDialog.vue';
 
