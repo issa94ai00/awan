@@ -1,3 +1,5 @@
+> **Superseded for endpoints and request fields by [field-api-contract.md](field-api-contract.md)** (generated from the code). This guide is kept for narrative context only.
+
 # Field API — دليل فريق Flutter
 
 واجهة برمجية للتطبيق الميداني: إنشاء طلبيات محلية، وعرض مخزون المستودع، ومتابعة الحركات.
