@@ -133,6 +133,7 @@ Handler: `FieldOrderController::preview`
 | `warehouse_id` | `nullable\|integer\|exists:warehouses,id` |
 | `items` | `required\|array\|min:1` |
 | `items.*.product_id` | `required\|integer\|exists:products,id` |
+| `items.*.product_variant_id` | `nullable\|integer\|exists:product_variants,id` |
 | `items.*.quantity` | `required\|integer\|min:1` |
 
 ### `PUT /field/orders/{salesOrder}/assign`
@@ -207,6 +208,7 @@ Handler: `FieldOrderController::store`
 | `supply_from_main` | `nullable\|boolean` |
 | `items` | `required\|array\|min:1` |
 | `items.*.product_id` | `required\|integer\|exists:products,id` |
+| `items.*.product_variant_id` | `nullable\|integer\|exists:product_variants,id` |
 | `items.*.quantity` | `required\|integer\|min:1` |
 | `items.*.discount` | `nullable\|numeric\|min:0` |
 

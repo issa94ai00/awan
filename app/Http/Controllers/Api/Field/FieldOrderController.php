@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Field;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderStatusHistory;
 use App\Models\Employee;
@@ -107,6 +108,7 @@ class FieldOrderController extends Controller
         $salesOrder->load([
             'customer',
             'items.product:id,sku,name_ar,name_en,image_main',
+            'items.variant:id,product_id,sku,barcode,color,size,material,quality_grade',
             'items.allocations.warehouse:id,name,code',
             'fulfillmentWarehouse:id,name,code',
             'statusHistory.user:id,name',
@@ -163,8 +165,13 @@ class FieldOrderController extends Controller
             'warehouse_id' => 'nullable|integer|exists:warehouses,id',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
+            'items.*.product_variant_id' => 'nullable|integer|exists:product_variants,id',
             'items.*.quantity' => 'required|integer|min:1',
         ]);
+
+        if ($bad = $this->variantMismatch($validated['items'])) {
+            return $bad;
+        }
 
         try {
             $warehouseId = $scope->resolveWarehouseId($validated['warehouse_id'] ?? null);
@@ -204,6 +211,10 @@ class FieldOrderController extends Controller
         $scope = FieldScope::for($request->user());
 
         $validated = $request->validate($this->storeRules());
+
+        if ($bad = $this->variantMismatch($validated['items'])) {
+            return $bad;
+        }
 
         try {
             $warehouseId = $scope->resolveWarehouseId($validated['warehouse_id'] ?? null);
@@ -246,13 +257,13 @@ class FieldOrderController extends Controller
         // Summed, not overwritten: the sourcing plan merges repeated lines for
         // the same product into one, so their discounts have to merge with them
         // or the seller loses whichever they entered second.
-        $discountByProduct = [];
+        $discountByLine = [];
         foreach ($validated['items'] as $item) {
-            $productId = (int) $item['product_id'];
-            $discountByProduct[$productId] = ($discountByProduct[$productId] ?? 0) + (float) ($item['discount'] ?? 0);
+            $key = BranchOrderSourcingService::lineKey((int) $item['product_id'], isset($item['product_variant_id']) ? (int) $item['product_variant_id'] : null);
+            $discountByLine[$key] = ($discountByLine[$key] ?? 0) + (float) ($item['discount'] ?? 0);
         }
 
-        $sourcedLines = $this->sourcing->buildLines($plan, $discountByProduct);
+        $sourcedLines = $this->sourcing->buildLines($plan, $discountByLine);
 
         try {
             $order = DB::transaction(function () use ($validated, $sourcedLines, $warehouseId, $scope, $request) {
@@ -284,6 +295,7 @@ class FieldOrderController extends Controller
             'customer:id,name,phone',
             'fulfillmentWarehouse:id,name,code',
             'items.product:id,sku,name_ar,name_en',
+            'items.variant:id,product_id,sku,barcode,color,size,material,quality_grade',
             'items.allocations.warehouse:id,name,code',
         ]);
 
@@ -392,9 +404,43 @@ class FieldOrderController extends Controller
             'supply_from_main' => 'nullable|boolean',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
+            // Which colour / size / grade was sold. Optional, but when present it
+            // must be a variant of that product.
+            'items.*.product_variant_id' => 'nullable|integer|exists:product_variants,id',
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.discount' => 'nullable|numeric|min:0',
         ];
+    }
+
+    /**
+     * A variant sent with a line has to belong to that line's product, or the
+     * order would be priced and costed from somebody else's colour. Answers with
+     * the 422 to return, or null when every line is consistent.
+     *
+     * @param  array<int,array<string,mixed>>  $items
+     */
+    private function variantMismatch(array $items): ?JsonResponse
+    {
+        $ids = collect($items)->pluck('product_variant_id')->filter()->unique()->all();
+        if ($ids === []) {
+            return null;
+        }
+
+        $owner = ProductVariant::whereIn('id', $ids)->pluck('product_id', 'id');
+
+        foreach ($items as $index => $item) {
+            $variantId = $item['product_variant_id'] ?? null;
+            if ($variantId && (int) $owner->get((int) $variantId) !== (int) $item['product_id']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'المتغير المختار لا يخص هذا الصنف.',
+                    'errors' => ["items.{$index}.product_variant_id" => ['المتغير لا يخص الصنف المحدد.']],
+                    'data' => null,
+                ], 422);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -407,18 +453,28 @@ class FieldOrderController extends Controller
         $products = Product::whereIn('id', collect($sourcedLines)->pluck('product_id'))
             ->get()
             ->keyBy('id');
+        $variants = ProductVariant::whereIn('id', collect($sourcedLines)->pluck('product_variant_id')->filter())
+            ->get()
+            ->keyBy('id');
 
         $lines = [];
         $subtotal = 0.0;
 
         foreach ($sourcedLines as $line) {
             $product = $products[$line['product_id']];
-            $unitPrice = (float) ($product->price ?: $product->cost_price ?: 0);
+            $variant = ! empty($line['product_variant_id']) ? $variants->get($line['product_variant_id']) : null;
+            // A variant carries its own price (and cost); one without falls back
+            // to the product's, the same rule the office order form follows.
+            // Cast before testing: a decimal column reads back as "0.00", which
+            // PHP treats as truthy and would stop the fallback from ever running.
+            $unitPrice = (float) collect([$variant?->price, $product->price, $variant?->cost_price, $product->cost_price])
+                ->first(fn ($price) => (float) $price > 0, 0);
             $discount = (float) $line['discount'];
             $lineTotal = $unitPrice * (int) $line['quantity'] - $discount;
 
             $lines[] = [
                 'product_id' => $product->id,
+                'product_variant_id' => $variant?->id,
                 'quantity' => (int) $line['quantity'],
                 'unit_price' => $unitPrice,
                 'discount' => $discount,
@@ -634,7 +690,9 @@ class FieldOrderController extends Controller
         return [
             'item_id' => $item->id,
             'product_id' => (int) $item->product_id,
-            'sku' => $item->product?->sku,
+            'product_variant_id' => $item->product_variant_id ? (int) $item->product_variant_id : null,
+            'variant' => $item->variant ? $item->variant->only(['id', 'sku', 'barcode', 'color', 'size', 'material', 'quality_grade']) : null,
+            'sku' => $item->variant?->sku ?: $item->product?->sku,
             'name' => $item->product?->name_ar ?? $item->product?->name_en,
             'product_image' => $item->product?->image_main ? image_url($item->product->image_main) : null,
             'description' => $item->description,

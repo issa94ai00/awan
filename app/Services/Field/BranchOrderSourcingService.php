@@ -3,6 +3,7 @@
 namespace App\Services\Field;
 
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\Warehouse;
 use App\Models\WarehouseInventory;
 use Illuminate\Support\Collection;
@@ -48,7 +49,7 @@ class BranchOrderSourcingService
      * taken by another order a second later, which is why the reservation at
      * confirmation re-checks rather than trusting this.
      *
-     * @param  array<int,array{product_id:int,quantity:int}>  $items
+     * @param  array<int,array{product_id:int,product_variant_id?:int|null,quantity:int}>  $items
      * @return array<string,mixed>
      */
     public function plan(array $items, int $branchWarehouseId, ?Warehouse $supplyWarehouse): array
@@ -57,19 +58,29 @@ class BranchOrderSourcingService
         // separately they would each be measured against the full shelf, so two
         // lines of 5 would both pass against 5 units on hand and the order would
         // promise 10.
-        $requested = $this->mergeByProduct($items);
+        $requested = $this->mergeByLine($items);
 
-        $products = Product::whereIn('id', $requested->keys())->get()->keyBy('id');
-        $branchStock = $this->availabilityAt($branchWarehouseId, $requested->keys()->all());
+        $productIds = $requested->pluck('product_id')->unique()->values()->all();
+        $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
+        $variants = ProductVariant::whereIn('id', $requested->pluck('variant_id')->filter()->all())->get()->keyBy('id');
+
+        // Warehouse stock is kept per product, not per variant, so variants of
+        // one product draw on one shelf: what an earlier line takes is gone for
+        // the next. Remaining quantities are therefore tracked as we go.
+        $branchStock = $this->availabilityAt($branchWarehouseId, $productIds)->all();
         $supplyStock = $supplyWarehouse
-            ? $this->availabilityAt($supplyWarehouse->id, $requested->keys()->all())
-            : collect();
+            ? $this->availabilityAt($supplyWarehouse->id, $productIds)->all()
+            : [];
 
         $branch = Warehouse::find($branchWarehouseId);
 
         $lines = [];
-        foreach ($requested as $productId => $quantity) {
+        foreach ($requested as $request) {
+            $productId = $request['product_id'];
+            $variantId = $request['variant_id'];
+            $quantity = $request['quantity'];
             $product = $products->get($productId);
+            $variant = $variantId ? $variants->get($variantId) : null;
 
             $branchAvailable = (int) ($branchStock[$productId] ?? 0);
             $fromBranch = min($quantity, $branchAvailable);
@@ -79,10 +90,14 @@ class BranchOrderSourcingService
             $fromSupply = min($shortage, $supplyAvailable);
             $unavailable = $shortage - $fromSupply;
 
+            $branchStock[$productId] = $branchAvailable - $fromBranch;
+            $supplyStock[$productId] = $supplyAvailable - $fromSupply;
+
             $lines[] = [
                 'product_id' => (int) $productId,
-                'product_name' => $this->productName($product, (int) $productId),
-                'sku' => $product?->sku,
+                'product_variant_id' => $variantId ?: null,
+                'product_name' => $this->productName($product, (int) $productId, $variant),
+                'sku' => $variant?->sku ?: $product?->sku,
                 'requested' => $quantity,
                 'branch_available' => $branchAvailable,
                 'from_branch' => $fromBranch,
@@ -137,10 +152,10 @@ class BranchOrderSourcingService
      * confirmation and ships from later, so the paperwork and the goods agree.
      *
      * @param  array<string,mixed>  $plan  from plan()
-     * @param  array<int,float>  $discountByProduct  per-product discount, as sent by the client
+     * @param  array<int|string,float>  $discountByLine  discount per line, keyed `product:variant` (or by product id for a variant-less line)
      * @return array<int,array<string,mixed>>
      */
-    public function buildLines(array $plan, array $discountByProduct = []): array
+    public function buildLines(array $plan, array $discountByLine = []): array
     {
         $supplyName = $plan['supply_warehouse']['name'] ?? null;
         $supplyId = $plan['supply_warehouse']['id'] ?? null;
@@ -149,7 +164,9 @@ class BranchOrderSourcingService
 
         foreach ($plan['lines'] as $line) {
             $productId = (int) $line['product_id'];
-            $discount = (float) ($discountByProduct[$productId] ?? 0);
+            $variantId = $line['product_variant_id'] ?? null;
+            $discount = (float) ($discountByLine[self::lineKey($productId, $variantId)]
+                ?? ($variantId ? 0 : ($discountByLine[$productId] ?? 0)));
 
             // The discount belongs to the line the seller entered, so it stays
             // on the branch part rather than being spread across the split —
@@ -158,6 +175,7 @@ class BranchOrderSourcingService
             if ($line['from_branch'] > 0) {
                 $lines[] = [
                     'product_id' => $productId,
+                    'product_variant_id' => $variantId,
                     'quantity' => (int) $line['from_branch'],
                     'discount' => $discount,
                     'warehouse_id' => (int) ($plan['branch_warehouse']['id'] ?? 0),
@@ -170,6 +188,7 @@ class BranchOrderSourcingService
             if ($line['from_supply'] > 0 && $supplyId) {
                 $lines[] = [
                     'product_id' => $productId,
+                    'product_variant_id' => $variantId,
                     'quantity' => (int) $line['from_supply'],
                     'discount' => $discount,
                     'warehouse_id' => (int) $supplyId,
@@ -184,19 +203,30 @@ class BranchOrderSourcingService
 
     /* ------------------------------------------------------------------ */
 
+    /** Key identifying an order line: the product plus the variant, 0 when there is none. */
+    public static function lineKey(int $productId, ?int $variantId): string
+    {
+        return $productId.':'.($variantId ?: 0);
+    }
+
     /**
-     * Requested quantities per product, deduplicated.
+     * Requested quantities per product and variant, deduplicated. Two lines for
+     * the same variant are one request; two variants of a product are two.
      *
-     * @param  array<int,array{product_id:int,quantity:int}>  $items
-     * @return Collection<int,int>
+     * @param  array<int,array{product_id:int,product_variant_id?:int|null,quantity:int}>  $items
+     * @return Collection<string,array{product_id:int,variant_id:int,quantity:int}>
      */
-    private function mergeByProduct(array $items): Collection
+    private function mergeByLine(array $items): Collection
     {
         $merged = [];
 
         foreach ($items as $item) {
             $productId = (int) $item['product_id'];
-            $merged[$productId] = ($merged[$productId] ?? 0) + max(0, (int) $item['quantity']);
+            $variantId = (int) ($item['product_variant_id'] ?? 0);
+            $key = self::lineKey($productId, $variantId);
+
+            $merged[$key] ??= ['product_id' => $productId, 'variant_id' => $variantId, 'quantity' => 0];
+            $merged[$key]['quantity'] += max(0, (int) $item['quantity']);
         }
 
         return collect($merged);
@@ -217,14 +247,19 @@ class BranchOrderSourcingService
         return WarehouseInventory::where('warehouse_id', $warehouseId)
             ->whereIn('product_id', $productIds)
             ->get()
-            ->mapWithKeys(fn ($row) => [
-                (int) $row->product_id => max(0, (int) $row->available_quantity - (int) $row->reserved_quantity),
-            ]);
+            ->groupBy('product_id')
+            ->map(fn ($rows) => (int) $rows->sum(
+                fn ($row) => max(0, (int) $row->available_quantity - (int) $row->reserved_quantity)
+            ));
     }
 
-    private function productName(?Product $product, int $productId): string
+    private function productName(?Product $product, int $productId, ?ProductVariant $variant = null): string
     {
-        return $product?->name_ar ?? $product?->name_en ?? $product?->name ?? ('#' . $productId);
+        $name = $product?->name_ar ?? $product?->name_en ?? $product?->name ?? ('#' . $productId);
+
+        $label = $variant ? collect([$variant->color, $variant->size, $variant->quality_grade])->filter()->implode(' / ') : '';
+
+        return $label !== '' ? $name . ' — ' . $label : $name;
     }
 
     /**
