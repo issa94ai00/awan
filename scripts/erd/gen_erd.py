@@ -182,6 +182,8 @@ if len(sys.argv) > 5:
     payload["wf"] = json.load(open(sys.argv[5]))
 if len(sys.argv) > 6:
     payload["logic"] = json.load(open(sys.argv[6]))
+if len(sys.argv) > 7:
+    payload["code"] = json.load(open(sys.argv[7]))
 data = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
 tpl = open(sys.argv[3]).read()
 open(out, "w").write(tpl.replace("/*__DATA__*/null", data))

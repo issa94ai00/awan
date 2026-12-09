@@ -188,6 +188,17 @@ td.note{color:var(--ink-2);font-size:.8rem;min-width:200px}
 .integ{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .mods{display:flex;flex-wrap:wrap;gap:6px}
 .mods span{font-size:.78rem;padding:3px 10px;border-radius:999px;border:1px dashed var(--line);color:var(--mute)}
+.code-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.code-tools input[type=search]{font:inherit;font-size:.85rem;padding:.4rem .7rem;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink);min-width:220px;flex:1}
+.lay{display:inline-block;font-size:.68rem;font-weight:800;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.lay-public{background:rgba(220,38,38,.12);color:#dc2626}.lay-auth_only{background:rgba(217,119,6,.14);color:#b45309}.lay-in_code{background:rgba(37,99,235,.12);color:#2563eb}
+.lay-feature{background:rgba(22,163,74,.12);color:#15803d}.lay-role{background:rgba(124,58,237,.12);color:#7c3aed}
+.http{font-family:var(--mono);font-size:.7rem;font-weight:700}.http.w{color:#dc2626}.http.r{color:var(--mute)}
+td.uri,td.fn{font-family:var(--mono);font-size:.74rem;direction:ltr;text-align:left;word-break:break-all}
+td.fn b{color:var(--ink)}td.fn span{color:var(--mute)}
+.loc{font-family:var(--mono);font-size:.7rem;color:var(--mute);direction:ltr;unicode-bidi:isolate}
+.layers{display:flex;height:12px;border-radius:999px;overflow:hidden;margin-top:8px}
+.layers i{display:block;height:100%}
 @media (max-width:700px){.pipe{flex-direction:column}.arrow{transform:rotate(-90deg);flex-basis:22px}.stage{min-width:0}}
 @media (max-width:960px){
   aside{transform:translateX(100%)}
@@ -220,6 +231,7 @@ td.note{color:var(--ink-2);font-size:.8rem;min-width:200px}
       <button role="tab" id="tab-diag" aria-selected="false">تشخيص الحالة</button>
       <button role="tab" id="tab-flow" aria-selected="false">تدفق العمل</button>
       <button role="tab" id="tab-logic" aria-selected="false">تشخيص المنطق</button>
+      <button role="tab" id="tab-code" aria-selected="false">منطق الكود</button>
     </div>
     <div class="spacer"></div>
     <button class="btn" id="themeBtn" aria-label="تبديل الوضع">◐</button>
@@ -253,6 +265,7 @@ td.note{color:var(--ink-2);font-size:.8rem;min-width:200px}
     <section id="view-diag" hidden></section>
     <section id="view-flow" hidden></section>
     <section id="view-logic" hidden></section>
+    <section id="view-code" hidden></section>
   </div>
 </main>
 
@@ -330,6 +343,8 @@ const byTable = {};
 if (DG) DG.checks.forEach(c => c.items.forEach(i => { if (i.table) (byTable[i.table] ||= []).push({c, i, tab:'diag'}); }));
 if (WF) WF.checks.forEach(c => c.items.forEach(i => { if (i.table) (byTable[i.table] ||= []).push({c, i, tab:'flow'}); }));
 const LG = S.logic || null;
+const CD = S.code || null;
+if (!CD) $('#tab-code').hidden = true;
 if (!LG) $('#tab-logic').hidden = true;
 if (LG) LG.checks.forEach(c => c.items.forEach(i => { if (i.table) (byTable[i.table] ||= []).push({c, i, tab:'logic'}); }));
 function tableSev(t){ const l = byTable[t]; if (!l) return null; return l.map(x => x.c.sev).sort((a,b) => RANK[b]-RANK[a])[0]; }
@@ -343,7 +358,7 @@ function healthBlock(t){
   return `<div class="health"><h4>حالة الجدول</h4>${shown.map(({c,i}) => `<div class="row"><span class="sev c-${c.sev}">${SEV[c.sev]}</span><b>${esc(c.title)}</b>${i.column ? `<code>${esc(i.column)}</code>` : ''}<span>${esc(i.detail)}</span></div>`).join('')}${l.length > shown.length ? `<span class="null">… و${l.length - shown.length} أخرى</span>` : ''}
     ${tabs.map(tb => `<a class="ref" href="#${tb}" onclick="event.preventDefault();document.getElementById('tab-${tb}').click()">← التفاصيل في ${({flow:'تدفق العمل', logic:'تشخيص المنطق', diag:'تشخيص الحالة'})[tb]}</a>`).join('')}</div>`;
 }
-const itemLi = i => `<li>${i.table ? `<a class="ref" href="#t-${esc(i.table)}" data-go="${esc(i.table)}">${esc(i.table)}${i.column ? '.' + esc(i.column) : ''}</a>` : ''}<span>${esc(i.detail)}</span>${i.sample && i.sample.length ? `<span class="smp">[${i.sample.map(esc).join(', ')}]</span>` : ''}</li>`;
+const itemLi = i => `<li>${i.table ? `<a class="ref" href="#t-${esc(i.table)}" data-go="${esc(i.table)}">${esc(i.table)}${i.column ? '.' + esc(i.column) : ''}</a>` : ''}<span>${esc(i.detail)}</span>${i.loc ? `<span class="loc">${esc(i.loc)}</span>` : ''}${i.sample && i.sample.length ? `<span class="smp">[${i.sample.map(esc).join(', ')}]</span>` : ''}</li>`;
 const checkEl = c => `<details class="check c-${c.sev}" ${c.sev === 'critical' ? 'open' : ''}><summary><span class="sev c-${c.sev}">${SEV[c.sev]}</span><h3>${esc(c.title)}</h3>${c.sev === 'error' ? '' : `<span class="n">${c.count}</span>`}</summary>
     <div class="body"><p class="why">${esc(c.why)}</p>${c.error ? `<p class="fix"><b>خطأ أثناء الفحص:</b> <code>${esc(c.error)}</code></p>` : `<p class="fix"><b>المعالجة المقترحة:</b> ${esc(c.fix)}</p>`}
     ${c.items.length ? `<ul class="items">${c.items.map(itemLi).join('')}</ul>${c.count > c.items.length ? `<p class="null">… و${c.count - c.items.length} أخرى</p>` : ''}` : ''}</div></details>`;
@@ -379,6 +394,71 @@ function renderDiag(){
   $('#view-diag').innerHTML = html;
 }
 $('#view-diag').addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); goTable(a.dataset.go); } });
+
+/* ---------- code logic ---------- */
+const LAYER = {public:'عام (بلا دخول)', auth_only:'دخول فقط', in_code:'فحص داخل الدالة', feature:'صلاحية وحدة', role:'دور / صلاحية'};
+const KIND = {service:'خدمة', controller:'متحكم (مسار)', command:'أمر مجدول/يدوي', model:'نموذج', middleware:'وسيط'};
+function renderCode(){
+  const d = CD, st = d.stats, sc = d.score, col = sc >= 85 ? '#16a34a' : sc >= 65 ? '#d97706' : '#dc2626';
+  const cnt = {critical:0, warning:0, info:0, ok:0, error:0}; d.checks.forEach(c => cnt[c.sev]++);
+  const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const L = st.layers, lc = {public:'#dc2626', auth_only:'#d97706', in_code:'#2563eb', feature:'#16a34a', role:'#7c3aed'};
+  let html = `<div class="dg-top"><div class="score"><div class="ring" style="--p:${sc};--c:${col}"><b>${sc}</b></div><p style="color:${col}">${sc >= 85 ? 'كود سليم' : sc >= 65 ? 'ملاحظات تحتاج مراجعة' : 'مخاطر تحتاج معالجة'}</p><small>مؤشر سلامة منطق الكود (تحليل ثابت)</small><small>آخر فحص: <span class="mono">${esc(d.generated_at)}</span></small></div>
+    <div class="sevs">
+      <div class="sev-card c-critical"><b>${cnt.critical}</b><span>مشكلات حرجة</span></div>
+      <div class="sev-card c-warning"><b>${cnt.warning}</b><span>تحذيرات</span></div>
+      <div class="sev-card c-info"><b>${cnt.info}</b><span>ملاحظات</span></div>
+      <div class="sev-card c-ok"><b>${cnt.ok}</b><span>فحوصات ناجحة</span></div>
+      <div class="sev-card"><b>${st.routes}</b><span>مسار API/ويب (${st.write_routes} كتابة)</span></div>
+      <div class="sev-card"><b>${pct(st.tested_writes, st.write_routes)}%</b><span>مسارات الكتابة المختبرة (${st.tested_writes}/${st.write_routes})</span></div>
+      <div class="sev-card"><b>${st.methods.toLocaleString('en')}</b><span>دالة في ${st.classes} صنفاً</span></div>
+      <div class="sev-card"><b>${st.tests}</b><span>ملف اختبار</span></div>
+      <div class="sev-card" style="grid-column:1/-1"><span>طبقة الحماية لكل مسار</span>
+        <div class="layers">${Object.keys(lc).map(k => `<i style="width:${pct(L[k]||0, st.routes)}%;background:${lc[k]}" title="${LAYER[k]}: ${L[k]||0}"></i>`).join('')}</div>
+        <div class="legend" style="margin-top:6px">${Object.keys(lc).map(k => `<span><span class="lay lay-${k}">${LAYER[k]}</span> ${L[k]||0}</span>`).join('')}</div></div>
+    </div></div>`;
+  Object.entries(d.cats).forEach(([k, label]) => {
+    const list = d.checks.filter(c => c.cat === k);
+    const bad = list.filter(c => c.sev !== 'ok').sort((a,b) => RANK[b.sev]-RANK[a.sev]), ok = list.filter(c => c.sev === 'ok');
+    html += `<h2 class="cat-h">${esc(label)} <span class="null">${bad.length ? bad.length + ' تنبيه' : 'كل الفحوصات ناجحة'}</span></h2>${bad.map(checkEl).join('')}`
+      + (ok.length ? `<div class="passed">${ok.map(c => `<span title="${esc(c.why)}">${esc(c.title)}</span>`).join('')}</div>` : '');
+  });
+  const modules = [...new Set(d.routes.map(r => r.module))].sort();
+  html += `<h2 class="cat-h">خريطة المسارات والصلاحيات</h2>
+    <div class="code-tools"><input type="search" id="rq" placeholder="ابحث في المسار أو الدالة…" aria-label="بحث في المسارات">
+      <select id="rmod"><option value="">كل الوحدات</option>${modules.map(m => `<option>${esc(m)}</option>`).join('')}</select>
+      <select id="rlay"><option value="">كل طبقات الحماية</option>${Object.entries(LAYER).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <label><input type="checkbox" id="rw"> كتابة فقط</label><label><input type="checkbox" id="rt"> غير مختبرة فقط</label><span class="null" id="rcount"></span></div>
+    <div class="tcard"><div class="tbl-wrap"><table><thead><tr><th>الطريقة</th><th>المسار</th><th>الحماية</th><th>اختبار</th><th>الدالة</th></tr></thead><tbody id="rbody"></tbody></table></div></div>
+    <h2 class="cat-h">دليل الدوال</h2>
+    <div class="code-tools"><input type="search" id="fq" placeholder="ابحث باسم الدالة أو الصنف أو الوصف…" aria-label="بحث في الدوال">
+      <select id="fk"><option value="">كل الأنواع</option>${Object.entries(KIND).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <select id="fs"><option value="loc">الأكبر حجماً</option><option value="cc">الأعلى تعقيداً</option><option value="name">بالاسم</option></select><span class="null" id="fcount"></span></div>
+    <div class="tcard"><div class="tbl-wrap"><table><thead><tr><th>الدالة</th><th>النوع</th><th>الأسطر</th><th>التعقيد</th><th>كتابة</th><th>الوصف</th></tr></thead><tbody id="fbody"></tbody></table></div></div>
+    <p class="dg-note">تحليل ثابت للكود المصدري (PHP-Parser) ولقائمة المسارات الفعلية مع كامل سلاسل الوسطاء — لا يُنفَّذ أي كود. «مختبر» يعني أن اختباراً يستدعي المسار باسمه أو بعنوانه. التعقيد = عدد مسارات القرار (if/loop/case/&&/||/??).</p>`;
+  $('#view-code').innerHTML = html;
+  const drawRoutes = () => {
+    const q = $('#rq').value.trim().toLowerCase(), m = $('#rmod').value, ly = $('#rlay').value, w = $('#rw').checked, t = $('#rt').checked;
+    const rows = d.routes.filter(r => (!q || (r.uri + ' ' + r.action).toLowerCase().includes(q)) && (!m || r.module === m) && (!ly || r.layer === ly) && (!w || r.write) && (!t || !r.tested));
+    $('#rcount').textContent = rows.length + ' مسار' + (rows.length > 300 ? ' (يُعرض 300)' : '');
+    $('#rbody').innerHTML = rows.slice(0, 300).map(r => `<tr><td><span class="http ${r.write ? 'w' : 'r'}">${esc(r.m)}</span></td><td class="uri">${esc(r.uri)}</td>
+      <td><span class="lay lay-${r.layer}">${LAYER[r.layer]}</span>${r.roles.length ? `<div class="loc">${esc(r.roles.join(' · '))}</div>` : ''}</td>
+      <td>${r.tested ? '✓' : '<span class="null">—</span>'}</td><td class="uri">${esc((r.action || '').replace('App\\Http\\Controllers\\', ''))}</td></tr>`).join('');
+  };
+  const drawFns = () => {
+    const q = $('#fq').value.trim().toLowerCase(), k = $('#fk').value, so = $('#fs').value;
+    let rows = d.functions.filter(f => (!k || f.k === k) && (!q || (f.c + '::' + f.n + ' ' + f.d).toLowerCase().includes(q)));
+    rows.sort(so === 'name' ? (a,b) => (a.c + a.n).localeCompare(b.c + b.n) : (a,b) => b[so] - a[so]);
+    $('#fcount').textContent = rows.length + ' دالة' + (rows.length > 300 ? ' (يُعرض 300)' : '');
+    $('#fbody').innerHTML = rows.slice(0, 300).map(f => `<tr><td class="fn"><b>${esc(f.c)}::${esc(f.n)}</b><span>(${esc(f.p.join(', '))})</span><div class="loc">${esc(f.f)}:${f.l}</div></td>
+      <td><span class="pill">${KIND[f.k] || f.k}</span>${f.v !== 'public' ? ` <span class="null">${f.v}</span>` : ''}</td><td class="num mono">${f.loc}</td>
+      <td class="num mono" style="color:${f.cc > 30 ? '#dc2626' : f.cc > 15 ? '#d97706' : 'inherit'}">${f.cc}</td>
+      <td>${f.w ? f.w + (f.tx ? ' <span class="k pk" title="داخل معاملة">TX</span>' : '') : ''}</td><td class="note">${esc(f.d || (d.classes[f.c]?.d ? '— ' + d.classes[f.c].d : ''))}</td></tr>`).join('');
+  };
+  ['rq','rmod','rlay','rw','rt'].forEach(id => $('#'+id).addEventListener('input', drawRoutes));
+  ['fq','fk','fs'].forEach(id => $('#'+id).addEventListener('input', drawFns));
+  drawRoutes(); drawFns();
+}
 
 /* ---------- logic ---------- */
 function renderLogic(){
@@ -478,13 +558,14 @@ function renderDocs(filter){
 $('#view-docs').addEventListener('click', e => { const b = e.target.closest('[data-focus]'); if (b) { focusTable = b.dataset.focus; scopeSel.value = 'focus'; showView('erd'); drawErd(); } });
 
 /* ---------- views ---------- */
-let view = 'erd', docsRendered = false, diagRendered = false, flowRendered = false, logicRendered = false;
+let view = 'erd', docsRendered = false, diagRendered = false, flowRendered = false, logicRendered = false, codeRendered = false;
 function showView(v){
   view = v;
-  ['erd','docs','diag','flow','logic'].forEach(k => { $('#tab-'+k).setAttribute('aria-selected', v === k); $('#view-'+k).hidden = v !== k; });
+  ['erd','docs','diag','flow','logic','code'].forEach(k => { $('#tab-'+k).setAttribute('aria-selected', v === k); $('#view-'+k).hidden = v !== k; });
   if (v === 'diag' && !diagRendered) { renderDiag(); diagRendered = true; }
   if (v === 'flow' && !flowRendered) { renderFlow(); flowRendered = true; }
   if (v === 'logic' && !logicRendered) { renderLogic(); logicRendered = true; }
+  if (v === 'code' && !codeRendered) { renderCode(); codeRendered = true; }
   if (v === 'docs' && !docsRendered) { renderDocs($('#q').value); docsRendered = true; }
 }
 $('#tab-erd').onclick = () => { showView('erd'); history.replaceState(null,'',location.pathname); drawErd(); };
@@ -492,6 +573,7 @@ $('#tab-docs').onclick = () => showView('docs');
 $('#tab-diag').onclick = () => { showView('diag'); history.replaceState(null,'','#diag'); };
 $('#tab-flow').onclick = () => { showView('flow'); history.replaceState(null,'','#flow'); };
 $('#tab-logic').onclick = () => { showView('logic'); history.replaceState(null,'','#logic'); };
+$('#tab-code').onclick = () => { showView('code'); history.replaceState(null,'','#code'); };
 function goTable(t){
   showView('docs');
   if (!document.getElementById('t-'+t)) { $('#q').value=''; renderDocs(''); renderNav(''); }
@@ -573,7 +655,7 @@ window.addEventListener('resize', () => { if (pz) { pz.resize(); } });
 /* ---------- boot ---------- */
 renderNav('');
 const h = location.hash.replace(/^#t-/, '');
-if (h && T[h]) goTable(h); else if (location.hash === '#diag' && DG) showView('diag'); else if (location.hash === '#flow' && WF) showView('flow'); else if (location.hash === '#logic' && LG) showView('logic'); else drawErd();
+if (h && T[h]) goTable(h); else if (location.hash === '#diag' && DG) showView('diag'); else if (location.hash === '#flow' && WF) showView('flow'); else if (location.hash === '#logic' && LG) showView('logic'); else if (location.hash === '#code' && CD) showView('code'); else drawErd();
 })();
 </script>
 </body>
