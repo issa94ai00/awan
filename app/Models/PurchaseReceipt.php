@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 class PurchaseReceipt extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
     use RecordsInBaseCurrency;
 
     protected $fillable = [

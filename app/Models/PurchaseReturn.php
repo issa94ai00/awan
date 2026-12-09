@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class PurchaseReturn extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
     use SoftDeletes;
 
     protected $fillable = [

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 class LedgerAccount extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
 
     protected $fillable = [
         'code',

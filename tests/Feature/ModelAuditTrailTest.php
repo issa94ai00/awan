@@ -46,3 +46,20 @@ it('audits closing and reopening an accounting period', function () {
     expect($updates)->toHaveCount(2);
     expect($updates[0]->new_values['status'])->toBe(AccountingPeriod::STATUS_CLOSED);
 });
+
+it('audits a product price change but not a stock counter change', function () {
+    $product = \App\Models\Product::create(['name_ar' => 'صنف تدقيق', 'sku' => 'AUD-P', 'price' => 10, 'cost_price' => 4]);
+    AuditLog::query()->delete();
+
+    $product->update(['stock_quantity' => 7, 'in_stock' => true]);
+    expect(AuditLog::count())->toBe(0);
+
+    $product->update(['price' => 12]);
+    $log = AuditLog::where('entity_type', 'product')->where('action', 'update')->first();
+
+    expect($log)->not->toBeNull();
+    expect((float) $log->old_values['price'])->toBe(10.0);
+    expect((float) $log->new_values['price'])->toBe(12.0);
+    expect($log->module)->toBe(AuditLog::MODULE_PRODUCTS);
+    expect($log->new_values)->not->toHaveKey('stock_quantity');
+});

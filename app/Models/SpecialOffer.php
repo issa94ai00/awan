@@ -8,6 +8,9 @@ use Illuminate\Database\Eloquent\Model;
 class SpecialOffer extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
+
+    protected string $auditModule = \App\Models\AuditLog::MODULE_PRODUCTS;
 
     protected $fillable = [
         'title_ar',

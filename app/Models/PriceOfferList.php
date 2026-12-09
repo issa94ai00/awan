@@ -10,6 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class PriceOfferList extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
+
+    protected string $auditModule = \App\Models\AuditLog::MODULE_PRODUCTS;
 
     protected $fillable = [
         'user_id',

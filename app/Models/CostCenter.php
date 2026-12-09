@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class CostCenter extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
 
     protected $fillable = [
         'code',

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 class BankReconciliation extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
 
     protected $fillable = [
         'reference',

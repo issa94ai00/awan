@@ -11,6 +11,15 @@ use Spatie\Sitemap\Tags\Url;
 class Product extends Model implements Sitemapable
 {
     use HasFactory, HasUniqueBarcode;
+    use \App\Models\Concerns\Auditable;
+
+    protected string $auditModule = \App\Models\AuditLog::MODULE_PRODUCTS;
+
+    /** Commercial fields only: stock counters change on every sale and would drown the log. */
+    protected array $auditOnly = [
+        'name_ar', 'sku', 'barcode', 'price', 'cost_price', 'tax_rate', 'taxable', 'show_price',
+        'unit', 'pack_quantity', 'min_stock', 'max_stock', 'reorder_point', 'is_active', 'category_id',
+    ];
 
     /**
      * `name`, `description` and `status` are deliberately absent.

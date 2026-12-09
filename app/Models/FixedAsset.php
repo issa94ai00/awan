@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class FixedAsset extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
     use SoftDeletes;
 
     protected $fillable = [

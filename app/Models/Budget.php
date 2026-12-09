@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Budget extends Model
 {
     use HasFactory;
+    use \App\Models\Concerns\Auditable;
 
     protected $fillable = [
         'name',
