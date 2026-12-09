@@ -800,8 +800,19 @@ const openFromShortage = async (salesOrderId) => {
             return;
         }
         reset();
-        form.items = shortages.map((row) => lineFromSaved({ ...row, quantity: row.suggested_quantity, product_name: row.name }));
+        form.items = shortages.map((row) => lineFromSaved(
+            { ...row, quantity: row.suggested_quantity, product_name: row.name },
+            {
+                sold_as: row.needs_variant ? (row.sold_as || '') : '',
+                from_sale: {
+                    variant_id: row.product_variant_id || null,
+                    label: row.variant ? variantLabelOf(row.variant) : (row.sold_as || ''),
+                    quantity: num(row.suggested_quantity),
+                },
+            },
+        ));
         cache.remember(shortages.map((row) => ({ ...row, product_name: row.name })), { loadSizes: true });
+        const unsized = shortages.filter((row) => row.needs_variant).length;
         // The customer's delivery date is when the goods are needed by, if it
         // has not already passed.
         if (order.expected_delivery && order.expected_delivery >= form.order_date) form.due_date = order.expected_delivery;
@@ -814,7 +825,8 @@ const openFromShortage = async (salesOrderId) => {
         autoNote = form.notes;
         form.sale_link = { type: 'sales_order', id: Number(order.id ?? salesOrderId), number, customer: order.customer_name || '' };
         await show();
-        ElMessage.success(t('sales.prefilled_from_order', { order: number }));
+        if (unsized) ElMessage.warning(t('po_from_sales_order_ready_sizes', { number, count: unsized }, unsized));
+        else ElMessage.success(t('sales.prefilled_from_order', { order: number }));
     } catch (err) {
         ElMessage.error(err?.response?.data?.message || t('sales.shortage_prefill_failed'));
     }

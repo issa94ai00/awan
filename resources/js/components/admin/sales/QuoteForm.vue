@@ -1652,6 +1652,7 @@ const submit = async (andSend) => {
         terms: form.terms || null,
         items: form.items.map((line) => ({
             product_id: line.product_id,
+            product_variant_id: line.product_variant_id || null,
             description: line.description || line.name,
             quantity: toNum(line.quantity),
             unit_price: toNum(line.unit_price),

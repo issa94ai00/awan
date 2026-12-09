@@ -23,15 +23,86 @@
                 </div>
             </div>
             <div class="pf-page-actions">
-                <span v-if="draftSavedAt" class="pf-hint">
-                    <i class="fas fa-floppy-disk"></i> {{ t('sinv_draft_saved', { time: draftSavedAt }) }}
-                </span>
-                <el-button text @click="shortcutsModalVisible = true">
-                    <i class="fas fa-keyboard"></i>&nbsp;{{ t('keyboard_shortcuts') || 'اختصارات لوحة المفاتيح' }}
-                </el-button>
-                <el-button v-if="!isEdit && items.length" text type="danger" @click="confirmClearInvoice">
-                    <i class="fas fa-trash-can"></i>&nbsp;{{ t('sinv_clear') }}
-                </el-button>
+                <el-tag
+                    v-if="draftState === 'saving'"
+                    size="default"
+                    type="info"
+                    class="draft-status-tag is-saving"
+                >
+                    <i class="fas fa-spinner fa-spin"></i>&nbsp;{{ t('sinv_draft_saving') || 'جاري حفظ المسودة...' }}
+                </el-tag>
+                <el-tag
+                    v-else-if="draftSavedAt"
+                    size="default"
+                    type="success"
+                    class="draft-status-tag is-saved"
+                    @click="draftsModalVisible = true"
+                    :title="t('sinv_drafts_manager') || 'المسودات المحفوظة'"
+                >
+                    <i class="fas fa-circle-check"></i>&nbsp;{{ t('sinv_draft_saved', { time: draftSavedAt }) }}
+                </el-tag>
+                <el-tag
+                    v-else-if="!isEdit && hasDraftableData && dirty"
+                    size="default"
+                    type="warning"
+                    class="draft-status-tag is-unsaved"
+                >
+                    <i class="fas fa-pen"></i>&nbsp;{{ t('sinv_draft_unsaved') || 'تعديلات غير محفوظة' }}
+                </el-tag>
+
+                <!-- Header Actions Dropdown Menu -->
+                <el-dropdown trigger="click" @command="handleHeaderCommand">
+                    <el-button plain class="header-menu-btn">
+                        <i class="fas fa-ellipsis-vertical"></i>&nbsp;<span>{{ t('sinv_header_options') || 'خيارات الفاتورة' }}</span>
+                        <i class="fas fa-chevron-down el-icon--right" style="font-size: 0.72rem;"></i>
+                    </el-button>
+                    <template #dropdown>
+                        <el-dropdown-menu class="pf-header-dropdown-menu">
+                            <el-dropdown-item
+                                v-if="!isEdit"
+                                command="save-draft"
+                                :disabled="!hasDraftableData || draftSaving"
+                            >
+                                <i class="fas fa-floppy-disk"></i>&nbsp;{{ t('sinv_save_draft') || 'حفظ كمسودة' }}
+                                <span class="dropdown-kbd-hint">Ctrl+S</span>
+                            </el-dropdown-item>
+
+                            <el-dropdown-item
+                                v-if="!isEdit"
+                                command="hold-new"
+                                :disabled="!hasDraftableData"
+                            >
+                                <i class="fas fa-pause"></i>&nbsp;{{ t('sinv_draft_hold_and_new') || 'تعليق وبدء جديدة' }}
+                            </el-dropdown-item>
+
+                            <el-dropdown-item
+                                v-if="!isEdit"
+                                command="drafts-manager"
+                            >
+                                <i class="fas fa-folder-open"></i>&nbsp;{{ t('sinv_drafts_manager') || 'المسودات المحفوظة' }}
+                                <el-badge
+                                    v-if="draftsList.length"
+                                    :value="draftsList.length"
+                                    type="primary"
+                                    class="dropdown-badge"
+                                />
+                            </el-dropdown-item>
+
+                            <el-dropdown-item command="shortcuts" :divided="!isEdit">
+                                <i class="fas fa-keyboard"></i>&nbsp;{{ t('keyboard_shortcuts') || 'اختصارات لوحة المفاتيح' }}
+                            </el-dropdown-item>
+
+                            <el-dropdown-item
+                                v-if="!isEdit && items.length"
+                                command="clear"
+                                divided
+                                class="dropdown-danger-item"
+                            >
+                                <i class="fas fa-trash-can text-danger"></i>&nbsp;<span class="text-danger">{{ t('sinv_clear') || 'تفريغ الفاتورة' }}</span>
+                            </el-dropdown-item>
+                        </el-dropdown-menu>
+                    </template>
+                </el-dropdown>
             </div>
         </template>
 
@@ -39,7 +110,54 @@
             <el-skeleton :rows="8" animated />
         </section>
 
-        <div v-else class="pf-shell">
+        <!-- Drafts Tabs Bar -->
+        <div v-if="!loading && !isEdit" class="pf-tabs-strip-container">
+            <div class="pf-tabs-strip">
+                <div
+                    v-for="(draft, idx) in draftsList"
+                    :key="draft.id"
+                    class="pf-tab-item"
+                    :class="{ 'is-active': activeDraftId === draft.id }"
+                    @click="switchTab(draft.id)"
+                >
+                    <div class="pf-tab-indicator"></div>
+                    <span class="pf-tab-icon">
+                        <i class="fas" :class="draft.customer_name ? 'fa-user-tag' : 'fa-receipt'"></i>
+                    </span>
+                    <span class="pf-tab-title">
+                        {{ getDraftDisplayTitle(draft, idx) }}
+                    </span>
+                    <span v-if="getTabItemsCount(draft) > 0" class="pf-tab-badge">
+                        {{ getTabItemsCount(draft) }} {{ t('items') || 'أصناف' }}
+                    </span>
+                    <span v-if="getTabTotalAmount(draft) > 0" class="pf-tab-amount">
+                        {{ money(getTabTotalAmount(draft)) }}
+                    </span>
+                    <button
+                        v-if="draftsList.length > 1 || hasDraftableData"
+                        type="button"
+                        class="pf-tab-close"
+                        :title="t('close') || 'إغلاق التبويب'"
+                        @click.stop="closeTab(draft.id)"
+                    >
+                        <i class="fas fa-xmark"></i>
+                    </button>
+                </div>
+
+                <!-- Add New Tab Button -->
+                <button
+                    type="button"
+                    class="pf-tab-add-btn"
+                    :title="t('sinv_tab_new') || 'فاتورة جديدة'"
+                    @click="addNewTab"
+                >
+                    <i class="fas fa-plus"></i>
+                    <span>{{ t('sinv_tab_new') || 'فاتورة جديدة' }}</span>
+                </button>
+            </div>
+        </div>
+
+        <div v-if="!loading" class="pf-shell">
             <div ref="formRoot" class="pf-doc">
                 <!-- Server / validation errors & shortage notices -->
                 <el-alert
@@ -817,14 +935,17 @@
                     <span v-if="issues.length" class="pf-footer-hint">
                         <i class="fas fa-circle-exclamation"></i> {{ blockerText }}
                     </span>
-                    <span v-else class="pf-kbd-hint"><kbd>F9</kbd> · <kbd>Ctrl</kbd> + <kbd>Enter</kbd> · <kbd>F2</kbd> {{ t('search') }} · <kbd>F4</kbd> {{ t('pqa_button') }}</span>
+                    <span v-else class="pf-kbd-hint"><kbd>Ctrl</kbd> + <kbd>S</kbd> {{ t('sinv_save_draft') || 'مسودة' }} · <kbd>F9</kbd> · <kbd>Ctrl</kbd> + <kbd>Enter</kbd> · <kbd>F2</kbd> {{ t('search') }} · <kbd>F4</kbd> {{ t('pqa_button') }}</span>
                     <el-button @click="closeForm">{{ t('cancel') }}</el-button>
                     <template v-if="!isEdit">
+                        <el-button :loading="draftSaving" :disabled="!hasDraftableData" @click="saveDraftManual({ notify: true })">
+                            <i class="fas fa-floppy-disk"></i>&nbsp;{{ t('sinv_save_draft') || 'حفظ كمسودة' }}
+                        </el-button>
+                        <el-button v-if="hasDraftableData" plain type="warning" @click="holdCurrentInvoiceAndNew">
+                            <i class="fas fa-pause"></i>&nbsp;{{ t('sinv_draft_hold_and_new') || 'تعليق وبدء جديدة' }}
+                        </el-button>
                         <el-button :loading="submitting" :disabled="!canSubmit" @click="submitInvoice('new')">
                             <i class="fas fa-plus"></i>&nbsp;{{ t('sinv_save_and_new') }}
-                        </el-button>
-                        <el-button type="success" plain :loading="submitting" :disabled="!canSubmit" @click="submitInvoice('print')">
-                            <i class="fas fa-print"></i>&nbsp;{{ t('sinv_save_and_print') }}
                         </el-button>
                     </template>
                     <el-button type="primary" :loading="submitting" :disabled="!canSubmit" @click="submitInvoice('close')">
@@ -854,6 +975,7 @@
         <div class="sf-shortcuts">
             <div><span>{{ t('sinv_sc_search') }}</span><kbd>F2</kbd></div>
             <div><span>{{ t('sinv_sc_new_product') }}</span><kbd>F4</kbd></div>
+            <div><span>{{ t('sinv_sc_save_draft') || 'حفظ كمسودة محلياً' }}</span><span><kbd>Ctrl</kbd> + <kbd>S</kbd></span></div>
             <div>
                 <span>{{ t('sinv_sc_save') }}</span>
                 <span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> {{ t('sinv_sc_or') }} <kbd>F9</kbd></span>
@@ -862,6 +984,95 @@
         </div>
         <template #footer>
             <el-button type="primary" @click="shortcutsModalVisible = false">{{ t('close') || 'إغلاق' }}</el-button>
+        </template>
+    </el-dialog>
+
+    <!-- Drafts Manager Dialog -->
+    <el-dialog
+        v-model="draftsModalVisible"
+        :title="t('sinv_drafts_manager') || 'المسودات والفواتير المعلقة'"
+        width="680px"
+        destroy-on-close
+        append-to-body
+        class="pf-drafts-dialog"
+    >
+        <div class="pf-drafts-list-wrapper">
+            <div v-if="!draftsList.length" class="pf-drafts-empty">
+                <i class="fas fa-box-open pf-drafts-empty-icon"></i>
+                <p>{{ t('sinv_draft_empty') || 'لا توجد مسودات محفوظة حالياً على هذا الجهاز' }}</p>
+            </div>
+            <div v-else class="pf-drafts-cards">
+                <div
+                    v-for="d in draftsList"
+                    :key="d.id"
+                    class="pf-draft-card"
+                    :class="{ 'is-active': activeDraftId === d.id }"
+                >
+                    <div class="pf-draft-card-main">
+                        <div class="pf-draft-card-head">
+                            <span class="pf-draft-card-title">
+                                <i class="fas" :class="d.customer_name ? 'fa-user-tag' : 'fa-receipt'"></i>
+                                {{ d.customer_name || (d.isWalkInCustomer ? (t('walk_in_customer') || 'زبون عام / نقدي') : (t('sinv_draft_title') || 'مسودة بدون عميل')) }}
+                            </span>
+                            <span v-if="activeDraftId === d.id" class="pf-draft-badge-active">
+                                {{ t('active') || 'المفتوحة حالياً' }}
+                            </span>
+                            <span class="pf-draft-card-time">
+                                <i class="far fa-clock"></i> {{ d.saved_at_formatted }}
+                            </span>
+                        </div>
+                        <div class="pf-draft-card-meta">
+                            <span><i class="fas fa-boxes-stacked"></i> {{ d.items_count }} {{ t('items') || 'أصناف' }} ({{ formatNumber(d.total_pieces) }} {{ t('piece') || 'قطعة' }})</span>
+                            <span class="pf-draft-card-total"><i class="fas fa-money-bill-wave"></i> {{ money(d.total_amount) }}</span>
+                            <span v-if="d.notes" class="pf-draft-card-notes"><i class="fas fa-comment-dots"></i> {{ d.notes }}</span>
+                        </div>
+                    </div>
+                    <div class="pf-draft-card-actions">
+                        <el-button
+                            type="primary"
+                            size="small"
+                            :disabled="activeDraftId === d.id"
+                            @click="restoreDraft(d)"
+                        >
+                            <i class="fas fa-arrow-rotate-right"></i>&nbsp;{{ t('sinv_draft_restore') || 'استعادة' }}
+                        </el-button>
+                        <el-button
+                            type="danger"
+                            text
+                            size="small"
+                            @click="deleteDraft(d.id)"
+                        >
+                            <i class="fas fa-trash-can"></i>
+                        </el-button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <template #footer>
+            <div class="pf-drafts-dialog-footer">
+                <el-button
+                    v-if="draftsList.length > 0"
+                    type="danger"
+                    plain
+                    size="small"
+                    @click="clearAllDrafts"
+                >
+                    <i class="fas fa-trash-can"></i>&nbsp;{{ t('clear_all') || 'مسح كل المسودات' }}
+                </el-button>
+                <div class="pf-drafts-dialog-footer-actions">
+                    <el-button
+                        v-if="!isEdit && hasDraftableData"
+                        type="warning"
+                        plain
+                        size="small"
+                        @click="holdCurrentInvoiceAndNew"
+                    >
+                        <i class="fas fa-pause"></i>&nbsp;{{ t('sinv_draft_hold_and_new') || 'تعليق الفاتورة وبدء جديدة' }}
+                    </el-button>
+                    <el-button @click="draftsModalVisible = false">{{ t('close') || 'إغلاق' }}</el-button>
+                </div>
+            </div>
         </template>
     </el-dialog>
 </template>
@@ -902,6 +1113,7 @@ const isEdit = computed(() => !!invoiceId);
 const isSalesRep = computed(() => !!authStore.user?.is_sales_scoped && !!authStore.user?.employee_id);
 const backArrow = computed(() => (locale.value === 'ar' ? 'fa-arrow-right' : 'fa-arrow-left'));
 const DRAFT_KEY = 'invoice-draft';
+const DRAFTS_LIST_KEY = 'invoice-drafts-list';
 
 const toNum = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -926,6 +1138,20 @@ const dirty = ref(false);
 let draftTimer = null;
 let draftTracking = false;
 const draftSavedAt = ref('');
+const draftState = ref('saved');
+const draftsList = ref([]);
+const draftsModalVisible = ref(false);
+const pendingDraftBanner = ref(null);
+const activeDraftId = ref(null);
+const draftSaving = ref(false);
+
+const hasDraftableData = computed(() => {
+    return items.value.length > 0
+        || !!form.customer_id
+        || isWalkInCustomer.value
+        || !!form.notes
+        || (form.expenses && form.expenses.length > 0);
+});
 
 const shortcutsModalVisible = ref(false);
 
@@ -937,7 +1163,7 @@ const drawerSize = computed(() => (viewportWidth.value < 1100 ? '100%' : '94%'))
 const drawerDirection = computed(() => (locale.value === 'ar' || (typeof document !== 'undefined' && document.documentElement.dir === 'rtl') ? 'rtl' : 'ltr'));
 
 const confirmClose = async (done) => {
-    if (!isEdit.value && dirty.value && items.value.length) {
+    if (!isEdit.value && dirty.value && hasDraftableData.value) {
         try {
             await ElMessageBox.confirm(
                 t('sinv_confirm_leave') || 'هل تريد مغادرة الفاتورة؟ سيتم حفظ المسودة محلياً.',
@@ -948,7 +1174,7 @@ const confirmClose = async (done) => {
                     type: 'warning',
                 }
             );
-            saveDraft();
+            saveDraft(false, false);
             done();
         } catch {
             return;
@@ -2002,75 +2228,265 @@ const statusLabels = {
 const availableStatuses = computed(() => [form.status, ...(statusTransitions[form.status] || [])]);
 
 /* ------------------------------------------------------------------ *
- * Draft Auto-saving & Restoring
+ * Drafts Management, Auto-saving & Restoring (Tabs Support)
  * ------------------------------------------------------------------ */
 
-const saveDraft = () => {
-    if (isEdit.value) return;
-    if (!items.value.length && !form.customer_id && !isWalkInCustomer.value) {
-        clearDraft();
-        return;
+const getDraftDisplayTitle = (draft, idx) => {
+    if (activeDraftId.value === draft.id) {
+        if (selectedCustomer.value?.name) return selectedCustomer.value.name;
+        if (isWalkInCustomer.value) return t('walk_in_customer') || 'زبون عام / نقدي';
+        return draft.customer_name || `${t('invoice') || 'فاتورة'} #${idx + 1}`;
     }
+    return draft.customer_name || (draft.isWalkInCustomer ? (t('walk_in_customer') || 'زبون عام / نقدي') : `${t('invoice') || 'فاتورة'} #${idx + 1}`);
+};
+
+const getTabItemsCount = (draft) => {
+    if (activeDraftId.value === draft.id) {
+        return items.value.length;
+    }
+    return draft.items_count || 0;
+};
+
+const getTabTotalAmount = (draft) => {
+    if (activeDraftId.value === draft.id) {
+        return total.value;
+    }
+    return draft.total_amount || 0;
+};
+
+const loadDraftsList = () => {
     try {
-        const draftData = {
-            saved_at: new Date().toISOString(),
-            isWalkInCustomer: isWalkInCustomer.value,
-            form: {
-                ...form,
-            },
-            items: items.value.map((line) => ({
-                ...line,
-                units: [line.selectedUnit].filter(Boolean),
-            })),
-            selectedCustomer: selectedCustomer.value,
-        };
-        localStorage.setItem(DRAFT_KEY, JSON.stringify(draftData));
-        draftSavedAt.value = new Date().toLocaleTimeString(
+        const raw = localStorage.getItem(DRAFTS_LIST_KEY);
+        draftsList.value = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(draftsList.value)) {
+            draftsList.value = [];
+        }
+    } catch {
+        draftsList.value = [];
+    }
+
+    try {
+        const singleRaw = localStorage.getItem(DRAFT_KEY);
+        if (singleRaw) {
+            const singleDraft = JSON.parse(singleRaw);
+            if (singleDraft && (singleDraft.items?.length || singleDraft.selectedCustomer || singleDraft.isWalkInCustomer)) {
+                const singleId = singleDraft.id || 'draft_legacy';
+                const exists = draftsList.value.some((d) => d.id === singleId);
+                if (!exists) {
+                    const legacyDraft = {
+                        id: singleId,
+                        saved_at: singleDraft.saved_at || new Date().toISOString(),
+                        saved_at_formatted: singleDraft.saved_at ? new Date(singleDraft.saved_at).toLocaleTimeString(locale.value === 'ar' ? 'ar' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) : '',
+                        customer_name: singleDraft.selectedCustomer?.name || (singleDraft.isWalkInCustomer ? (t('walk_in_customer') || 'زبون عام / نقدي') : ''),
+                        items_count: singleDraft.items?.length || 0,
+                        total_pieces: (singleDraft.items || []).reduce((acc, it) => acc + (toNum(it.quantity) || 1), 0),
+                        total_amount: toNum(singleDraft.form?.total || 0),
+                        isWalkInCustomer: !!singleDraft.isWalkInCustomer,
+                        form: singleDraft.form || {},
+                        items: singleDraft.items || [],
+                        selectedCustomer: singleDraft.selectedCustomer || null,
+                        notes: singleDraft.form?.notes || '',
+                    };
+                    draftsList.value.unshift(legacyDraft);
+                    persistDraftsList();
+                }
+            }
+        }
+    } catch {
+        /* storage read error */
+    }
+
+    if (draftsList.value.length === 0) {
+        const initialId = 'draft_' + Date.now();
+        activeDraftId.value = initialId;
+        const initialDraft = buildDraftSnapshot();
+        draftsList.value = [initialDraft];
+        persistDraftsList();
+    }
+};
+
+const persistDraftsList = () => {
+    try {
+        localStorage.setItem(DRAFTS_LIST_KEY, JSON.stringify(draftsList.value));
+    } catch {
+        /* storage full */
+    }
+};
+
+const buildDraftSnapshot = () => {
+    const now = new Date();
+    const customerName = selectedCustomer.value?.name
+        || (isWalkInCustomer.value ? (t('walk_in_customer') || 'زبون عام / نقدي') : '');
+
+    const draftId = activeDraftId.value || ('draft_' + Date.now());
+
+    return {
+        id: draftId,
+        saved_at: now.toISOString(),
+        saved_at_formatted: now.toLocaleTimeString(
             locale.value === 'ar' ? 'ar' : 'en-GB',
             { hour: '2-digit', minute: '2-digit' }
-        );
+        ),
+        customer_name: customerName,
+        items_count: items.value.length,
+        total_pieces: totalPieces.value,
+        total_amount: total.value,
+        isWalkInCustomer: isWalkInCustomer.value,
+        notes: form.notes || '',
+        form: { ...form, total: total.value },
+        items: items.value.map((line) => ({
+            ...line,
+            units: [line.selectedUnit].filter(Boolean),
+        })),
+        selectedCustomer: selectedCustomer.value,
+    };
+};
+
+const saveDraft = (manual = false, notify = false) => {
+    if (isEdit.value) return;
+
+    if (manual) draftSaving.value = true;
+    try {
+        const snapshot = buildDraftSnapshot();
+        activeDraftId.value = snapshot.id;
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(snapshot));
+
+        const existingIdx = draftsList.value.findIndex((d) => d.id === snapshot.id);
+        if (existingIdx >= 0) {
+            draftsList.value[existingIdx] = snapshot;
+        } else {
+            draftsList.value.push(snapshot);
+            if (draftsList.value.length > 25) {
+                draftsList.value.shift();
+            }
+        }
+        persistDraftsList();
+
+        draftSavedAt.value = snapshot.saved_at_formatted;
+        draftState.value = 'saved';
+
+        if (notify) {
+            ElMessage.success(t('sinv_draft_saved_success') || 'تم حفظ المسودة بنجاح');
+        }
     } catch {
         /* storage unavailable */
+    } finally {
+        if (manual) draftSaving.value = false;
     }
 };
 
-const clearDraft = () => {
-    try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+const switchTab = async (targetDraftId) => {
+    if (activeDraftId.value === targetDraftId) return;
+
+    if (hasDraftableData.value && activeDraftId.value) {
+        saveDraft(false, false);
+    }
+
+    const target = draftsList.value.find((d) => d.id === targetDraftId);
+    if (!target) return;
+
+    await restoreDraft(target, { confirmIfDirty: false });
+};
+
+const addNewTab = () => {
+    if (hasDraftableData.value && activeDraftId.value) {
+        saveDraft(false, false);
+    }
+
+    const newDraftId = 'draft_' + Date.now();
+    activeDraftId.value = newDraftId;
+
+    resetFormToNew();
+
+    const blankSnapshot = buildDraftSnapshot();
+    draftsList.value.push(blankSnapshot);
+    persistDraftsList();
+
     draftSavedAt.value = '';
+    draftState.value = 'saved';
+    dirty.value = false;
+    nextTick(() => focusCatalog());
 };
 
-const offerDraft = async () => {
-    let draft = null;
-    try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { draft = null; }
-    if (!draft?.items?.length) return;
+const closeTab = async (draftId) => {
+    const draft = draftsList.value.find((d) => d.id === draftId);
+    if (!draft) return;
 
-    try {
-        await ElMessageBox.confirm(
-            t('sinv_draft_message', { count: draft.items.length }),
-            t('sinv_draft_title'),
-            {
-                type: 'info',
-                confirmButtonText: t('sinv_draft_continue'),
-                cancelButtonText: t('sinv_draft_discard'),
-                distinguishCancelAndClose: true,
-            }
-        );
-    } catch {
-        clearDraft();
-        return;
-    }
+    const count = (activeDraftId.value === draftId) ? items.value.length : (draft.items_count || 0);
 
-    const saved = draft.form || {};
-    if (draft.saved_at) {
-        const when = new Date(draft.saved_at);
-        if (!Number.isNaN(when.getTime())) {
-            draftSavedAt.value = when.toLocaleTimeString(
-                locale.value === 'ar' ? 'ar' : 'en-GB',
-                { hour: '2-digit', minute: '2-digit' }
+    if (count > 0 || (draft.customer_name && draft.customer_name !== (t('walk_in_customer') || 'زبون عام / نقدي'))) {
+        try {
+            await ElMessageBox.confirm(
+                t('sinv_tab_close_confirm') || 'هل تريد إغلاق تبويب هذه المسودة وحذفها؟',
+                t('confirm') || 'تأكيد',
+                {
+                    confirmButtonText: t('yes') || 'نعم',
+                    cancelButtonText: t('cancel') || 'إلغاء',
+                    type: 'warning',
+                }
             );
+        } catch {
+            return;
         }
     }
 
+    const idx = draftsList.value.findIndex((d) => d.id === draftId);
+    draftsList.value = draftsList.value.filter((d) => d.id !== draftId);
+    persistDraftsList();
+
+    if (activeDraftId.value === draftId) {
+        clearDraft();
+        if (draftsList.value.length > 0) {
+            const nextDraft = draftsList.value[Math.min(idx, draftsList.value.length - 1)];
+            await restoreDraft(nextDraft, { confirmIfDirty: false });
+        } else {
+            addNewTab();
+        }
+    }
+};
+
+const clearDraft = (fromList = false) => {
+    try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+    draftSavedAt.value = '';
+    draftState.value = 'saved';
+    if (fromList && activeDraftId.value) {
+        draftsList.value = draftsList.value.filter((d) => d.id !== activeDraftId.value);
+        persistDraftsList();
+        activeDraftId.value = null;
+    }
+};
+
+const saveDraftManual = ({ notify = true } = {}) => {
+    if (!hasDraftableData.value) return;
+    clearTimeout(draftTimer);
+    saveDraft(true, notify);
+};
+
+const holdCurrentInvoiceAndNew = () => {
+    addNewTab();
+    ElMessage.success(t('sinv_draft_held') || 'تم تعليق الفاتورة وفتح تبويب جديد');
+};
+
+const restoreDraft = async (draft, { confirmIfDirty = true } = {}) => {
+    if (!draft) return;
+    if (confirmIfDirty && items.value.length > 0 && activeDraftId.value !== draft.id) {
+        try {
+            await ElMessageBox.confirm(
+                t('sinv_draft_confirm_replace') || 'هل تريد استبدال محتويات الفاتورة الحالية بهذه المسودة؟',
+                t('confirm') || 'تأكيد',
+                {
+                    confirmButtonText: t('yes') || 'نعم',
+                    cancelButtonText: t('cancel') || 'إلغاء',
+                    type: 'warning',
+                }
+            );
+        } catch {
+            return;
+        }
+    }
+
+    const saved = draft.form || {};
+    activeDraftId.value = draft.id || ('draft_' + Date.now());
     isWalkInCustomer.value = !!draft.isWalkInCustomer;
 
     Object.assign(form, {
@@ -2111,6 +2527,86 @@ const offerDraft = async () => {
     if (draft.selectedCustomer) {
         selectedCustomer.value = draft.selectedCustomer;
         customers.value = [draft.selectedCustomer];
+    } else {
+        selectedCustomer.value = null;
+    }
+
+    if (draft.saved_at) {
+        const when = new Date(draft.saved_at);
+        if (!Number.isNaN(when.getTime())) {
+            draftSavedAt.value = when.toLocaleTimeString(
+                locale.value === 'ar' ? 'ar' : 'en-GB',
+                { hour: '2-digit', minute: '2-digit' }
+            );
+        }
+    } else if (draft.saved_at_formatted) {
+        draftSavedAt.value = draft.saved_at_formatted;
+    }
+
+    draftState.value = 'saved';
+    dirty.value = false;
+    pendingDraftBanner.value = null;
+    draftsModalVisible.value = false;
+    ElMessage.success(t('sinv_draft_restore') || 'تمت استعادة المسودة بنجاح');
+};
+
+const deleteDraft = async (draftId) => {
+    try {
+        await ElMessageBox.confirm(
+            t('sinv_draft_confirm_delete') || 'هل أنت متأكد من حذف هذه المسودة؟',
+            t('confirm') || 'تأكيد',
+            { type: 'warning' }
+        );
+        draftsList.value = draftsList.value.filter((d) => d.id !== draftId);
+        persistDraftsList();
+        if (activeDraftId.value === draftId) {
+            clearDraft();
+            activeDraftId.value = null;
+        }
+        if (pendingDraftBanner.value?.id === draftId) {
+            pendingDraftBanner.value = null;
+        }
+        ElMessage.info(t('sinv_draft_deleted') || 'تم حذف المسودة بنجاح');
+    } catch {
+        /* canceled */
+    }
+};
+
+const clearAllDrafts = async () => {
+    try {
+        await ElMessageBox.confirm(
+            t('sinv_draft_confirm_clear_all') || 'هل أنت متأكد من حذف جميع المسودات؟',
+            t('confirm') || 'تأكيد',
+            { type: 'warning' }
+        );
+        draftsList.value = [];
+        persistDraftsList();
+        clearDraft();
+        activeDraftId.value = null;
+        pendingDraftBanner.value = null;
+        ElMessage.info(t('sinv_draft_cleared_all') || 'تم حذف جميع المسودات');
+    } catch {
+        /* canceled */
+    }
+};
+
+const handleHeaderCommand = (command) => {
+    switch (command) {
+        case 'save-draft':
+            saveDraftManual({ notify: true });
+            break;
+        case 'hold-new':
+            holdCurrentInvoiceAndNew();
+            break;
+        case 'drafts-manager':
+            draftsModalVisible.value = true;
+            break;
+        case 'shortcuts':
+            shortcutsModalVisible.value = true;
+            break;
+        case 'clear':
+            confirmClearInvoice();
+            break;
     }
 };
 
@@ -2131,8 +2627,14 @@ watch(
     ],
     () => {
         dirty.value = true;
-        clearTimeout(draftTimer);
-        draftTimer = setTimeout(saveDraft, 600);
+        if (!isEdit.value && draftTracking) {
+            draftState.value = 'unsaved';
+            clearTimeout(draftTimer);
+            draftTimer = setTimeout(() => {
+                draftState.value = 'saving';
+                saveDraft(false, false);
+            }, 800);
+        }
     },
     { deep: true }
 );
@@ -2289,7 +2791,8 @@ const submitInvoice = async (afterAction = 'close') => {
         return;
     }
 
-    if (!form.customer_id && !isWalkInCustomer.value && remaining.value > 0.005) {
+    // No customer means no account to owe on: walk-in sales are paid in full.
+    if (!form.customer_id && remaining.value > 0.005) {
         formErrors.value = [t('sinv_need_customer_or_walk_in')];
         (customerSelectRef.value?.$el || headRef.value)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
@@ -2346,14 +2849,14 @@ const submitInvoice = async (afterAction = 'close') => {
                 parts.push(`${t('payment') || 'سند قبض'} ${settlement.payment_number}`);
             }
             ElMessage.success({ message: parts.join(' • '), duration: 4000 });
-            clearDraft();
+            clearDraft(true);
 
-            if (afterAction === 'print') {
-                // Navigate to invoice list with print preview trigger
-                visible.value = false;
-                router.push({ path: '/admin/sales/invoices', query: { print: created.id } });
-            } else if (afterAction === 'new') {
-                resetFormToNew();
+            if (afterAction === 'new') {
+                if (draftsList.value.length > 0) {
+                    await restoreDraft(draftsList.value[0], { confirmIfDirty: false });
+                } else {
+                    addNewTab();
+                }
                 ElMessage.info(t('sinv_ready_next'));
             } else {
                 visible.value = false;
@@ -2401,7 +2904,7 @@ const confirmClearInvoice = async () => {
         );
         items.value = [];
         lastRemoved.value = null;
-        clearDraft();
+        clearDraft(true);
         dirty.value = false;
         ElMessage.info(t('sinv_cleared'));
     } catch {
@@ -2416,6 +2919,13 @@ const goBack = () => {
 const handleGlobalKeydown = (e) => {
     // The new-product dialog owns the keyboard while it is open.
     if (quickProductVisible.value) return;
+    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        if (!isEdit.value && hasDraftableData.value) {
+            saveDraftManual({ notify: true });
+        }
+        return;
+    }
     if (e.key === 'F2') {
         e.preventDefault();
         focusCatalog();
@@ -2448,7 +2958,7 @@ onMounted(async () => {
     if (isEdit.value) {
         await loadInvoice();
     } else {
-        await offerDraft();
+        loadDraftsList();
         const cid = route.query.customer_id ? Number(route.query.customer_id) : null;
         if (cid) {
             try {
@@ -2464,6 +2974,8 @@ onMounted(async () => {
             } catch {
                 /* ignore */
             }
+        } else if (draftsList.value.length > 0) {
+            await restoreDraft(draftsList.value[0], { confirmIfDirty: false });
         }
         draftTracking = true;
         nextTick(() => focusCatalog());
@@ -2479,8 +2991,8 @@ onUnmounted(() => {
 });
 
 onBeforeRouteLeave((to, from, next) => {
-    if (!isEdit.value && dirty.value && items.value.length) {
-        saveDraft();
+    if (!isEdit.value && dirty.value && hasDraftableData.value) {
+        saveDraft(false, false);
     }
     next();
 });

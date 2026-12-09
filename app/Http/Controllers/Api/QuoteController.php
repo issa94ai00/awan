@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ProductVariant;
+use App\Services\Sales\SalesOrderWorkflowService;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Product;
@@ -286,7 +288,7 @@ class QuoteController extends Controller
             ] + $this->approvalOnSave());
 
             foreach ($quote->items as $item) {
-                $copy->items()->create($item->only(['product_id', 'description', 'quantity', 'unit_price', 'discount', 'tax']));
+                $copy->items()->create($item->only(['product_id', 'product_variant_id', 'description', 'quantity', 'unit_price', 'discount', 'tax']));
             }
 
             return $copy;
@@ -342,9 +344,15 @@ class QuoteController extends Controller
                 'assigned_employee_id' => Employee::where('user_id', auth()->id())->value('id'),
             ]);
 
-            foreach ($quote->items()->with('product:id,name_ar')->get() as $item) {
+            foreach ($quote->items()->with('product.variants', 'variant')->get() as $item) {
+                // Quotes saved before lines kept their variant still name the
+                // size in the description; read it back where it is unambiguous.
+                $variant = $item->variant
+                    ?: ($item->product ? app(SalesOrderWorkflowService::class)->variantNamedBy($item->product, $item->description) : null);
+
                 $salesOrder->items()->create([
                     'product_id' => $item->product_id,
+                    'product_variant_id' => $variant?->id,
                     'description' => $item->description ?: $item->product?->name_ar,
                     'quantity' => $item->quantity,
                     'unit_price' => $item->unit_price,
@@ -381,14 +389,6 @@ class QuoteController extends Controller
             'message' => 'تم تحويل عرض السعر إلى طلب بيع بنجاح',
             'data' => $salesOrder,
         ], 201);
-    }
-
-    // ── Helpers ─────────────────────────────────────────────────────────────
-
-    /** A manager approves the quote, so the rep may send it to the customer. */
-    public function approve(Request $request, Quote $quote)
-    {
-        return $this->decideApproval($request, $quote, Quote::APPROVAL_APPROVED);
     }
 
     /**
@@ -462,6 +462,14 @@ class QuoteController extends Controller
             'message' => 'تم إنشاء عرض سعر (مسودة) من طلب البيع',
             'data' => $this->loadFull($result['quote']),
         ], 201);
+    }
+
+    // ── Helpers ─────────────────────────────────────────────────────────────
+
+    /** A manager approves the quote, so the rep may send it to the customer. */
+    public function approve(Request $request, Quote $quote)
+    {
+        return $this->decideApproval($request, $quote, Quote::APPROVAL_APPROVED);
     }
 
     /** A manager sends the quote back to the rep, with the reason. */
@@ -593,6 +601,7 @@ class QuoteController extends Controller
             'terms' => 'nullable|string|max:2000',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|exists:products,id',
+            'items.*.product_variant_id' => 'nullable|integer|exists:product_variants,id',
             'items.*.description' => 'nullable|string|max:255',
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.unit_price' => 'required|numeric|min:0',
@@ -619,8 +628,14 @@ class QuoteController extends Controller
                 $errors["items.{$i}.discount"] = 'خصم السطر أكبر من قيمته.';
             }
 
+            $variantId = ! empty($item['product_variant_id']) ? (int) $item['product_variant_id'] : null;
+            if ($variantId && ! ProductVariant::whereKey($variantId)->where('product_id', $item['product_id'])->exists()) {
+                $errors["items.{$i}.product_variant_id"] = 'المتغير لا يتبع هذا المنتج.';
+            }
+
             return [
                 'product_id' => $item['product_id'],
+                'product_variant_id' => $variantId,
                 'description' => ($item['description'] ?? null) ?: ($names[$item['product_id']] ?? null),
                 'quantity' => (int) $item['quantity'],
                 'unit_price' => (float) $item['unit_price'],
@@ -739,6 +754,7 @@ class QuoteController extends Controller
             'approver:id,name',
             'salesOrder:id,quote_id,order_number,status',
             'items.product:id,name_ar,name_en,sku,unit,price,image_main',
+            'items.variant:id,product_id,sku,size,color,material,specs',
         ]);
         $quote->loadCount('items');
 

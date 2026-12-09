@@ -225,6 +225,7 @@
                                         <el-dropdown-item v-if="row.is_editable" command="edit"><i class="fas fa-pen"></i> {{ $t('edit') }}</el-dropdown-item>
                                         <el-dropdown-item command="duplicate"><i class="fas fa-copy"></i> {{ $t('qt_duplicate') }}</el-dropdown-item>
                                         <el-dropdown-item command="print"><i class="fas fa-print"></i> {{ $t('print') }}</el-dropdown-item>
+                                        <el-dropdown-item command="whatsapp"><i class="fab fa-whatsapp" style="color: #25d366;"></i> {{ $t('qt_share_whatsapp') }}</el-dropdown-item>
                                         <el-dropdown-item
                                             v-for="status in row.allowed_statuses || []"
                                             :key="status"
@@ -363,6 +364,7 @@
                     <el-button v-if="selected.is_editable" :icon="Edit" @click="openForm(selected)">{{ $t('edit') }}</el-button>
                     <el-button @click="duplicate(selected)"><i class="fas fa-copy"></i>&nbsp;{{ $t('qt_duplicate') }}</el-button>
                     <el-button @click="printQuote(selected)"><i class="fas fa-print"></i>&nbsp;{{ $t('print') }}</el-button>
+                    <el-button class="btn-whatsapp-action" @click="openWhatsApp(selected)"><i class="fab fa-whatsapp"></i>&nbsp;{{ $t('qt_share_whatsapp') }}</el-button>
                     <span class="spacer" />
                     <el-button
                         v-for="status in secondaryMoves(selected)"
@@ -387,6 +389,7 @@
 
         <QuoteForm v-model="formVisible" :quote="editing" @saved="onSaved" />
         <QuotePrintDialog v-model="printVisible" :source="printSource" />
+        <QuoteWhatsAppDialog v-model="whatsappVisible" :source="whatsappSource" @updated="onQuoteUpdated" />
     </div>
 </template>
 
@@ -400,6 +403,7 @@ import AdminPageHeader from '@/components/admin/AdminPageHeader.vue';
 import AdminStatGrid from '@/components/admin/AdminStatGrid.vue';
 import QuoteForm from '@/components/admin/sales/QuoteForm.vue';
 import QuotePrintDialog from '@/components/admin/sales/QuotePrintDialog.vue';
+import QuoteWhatsAppDialog from '@/components/admin/sales/QuoteWhatsAppDialog.vue';
 import { tafqeet } from '@/utils/tafqeet';
 import { useQuotesStore } from '@/stores/quotes';
 import {
@@ -754,6 +758,7 @@ const runCommand = (quote, command) => {
     if (command === 'edit') return openForm(quote);
     if (command === 'duplicate') return duplicate(quote);
     if (command === 'print') return printQuote(quote);
+    if (command === 'whatsapp') return openWhatsApp(quote);
     if (command === 'delete') return removeQuote(quote);
     if (command.startsWith('status:')) return changeStatus(quote, command.slice(7));
     return null;
@@ -807,6 +812,18 @@ const printSource = ref(null);
 const printQuote = (quote) => {
     printSource.value = quote;
     printVisible.value = true;
+};
+
+// ── WhatsApp Share ───────────────────────────────────────────────────────
+const whatsappVisible = ref(false);
+const whatsappSource = ref(null);
+const openWhatsApp = (quote) => {
+    whatsappSource.value = quote;
+    whatsappVisible.value = true;
+};
+const onQuoteUpdated = (updated) => {
+    refreshSelected(updated);
+    fetchQuotes();
 };
 
 // ── Layout and lifecycle ─────────────────────────────────────────────────
@@ -1063,6 +1080,16 @@ onBeforeUnmount(() => {
     background: #fff;
 }
 .drawer-foot .el-button + .el-button { margin-inline-start: 0; }
+.btn-whatsapp-action {
+    color: #15803d !important;
+    background-color: #f0fdf4 !important;
+    border-color: #86efac !important;
+}
+.btn-whatsapp-action:hover {
+    color: #166534 !important;
+    background-color: #dcfce7 !important;
+    border-color: #22c55e !important;
+}
 .spacer { flex: 1; }
 
 @media (max-width: 768px) {

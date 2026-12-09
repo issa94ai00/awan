@@ -49,6 +49,8 @@ class InvoiceItemResource extends JsonResource
                     'name_ar' => $this->product->name_ar,
                     'name_en' => $this->product->name_en,
                     'sku' => $this->product->sku,
+                    // Base unit, for lines saved without a unit_name.
+                    'unit' => $this->product->unit,
                     'slug' => $this->product->slug,
                     'image_main' => image_url($this->product->image_main),
                 ] : null;

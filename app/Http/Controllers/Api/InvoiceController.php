@@ -82,9 +82,10 @@ class InvoiceController extends Controller
 
             if ($request->filled('search')) {
                 $query->whereSearch([
-                    'invoice_number', 'notes',
+                    'invoice_number', 'reference', 'notes',
                     'customer.name', 'customer.phone', 'customer.company',
                     'salesOrder.order_number',
+                    'items.description', 'items.product.name_ar', 'items.product.sku',
                 ], $request->search);
             }
 

@@ -42,6 +42,10 @@
                 </div>
 
                 <div class="qp-dh-actions">
+                    <el-button size="small" class="qp-whatsapp-btn" type="success" plain @click="whatsappVisible = true">
+                        <i class="fab fa-whatsapp"></i>
+                        <span>{{ $t('qt_share_whatsapp') }}</span>
+                    </el-button>
                     <el-button size="small" class="qp-fs-toggle-btn" :type="fullscreen ? 'primary' : 'default'" plain @click="fullscreen = !fullscreen">
                         <i class="fas" :class="fullscreen ? 'fa-compress' : 'fa-expand'"></i>
                         <span>{{ fullscreen ? $t('exit_fullscreen') : $t('fullscreen') }}</span>
@@ -378,12 +382,14 @@
             </div>
         </div>
     </el-dialog>
+    <QuoteWhatsAppDialog v-model="whatsappVisible" :source="quote" />
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
+import QuoteWhatsAppDialog from '@/components/admin/sales/QuoteWhatsAppDialog.vue';
 import QRCode from 'qrcode';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -421,6 +427,7 @@ const fullscreen = ref(false);
 const isPrinting = ref(false);
 const isExportingPdf = ref(false);
 const qrDataUrl = ref('');
+const whatsappVisible = ref(false);
 
 const {
     printSettings,
@@ -777,6 +784,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
     display: inline-flex; align-items: center; gap: 5px; font-weight: 600;
 }
 .qp-dh-actions { display: flex; align-items: center; gap: 8px; }
+.qp-whatsapp-btn {
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #15803d;
+    background: #f0fdf4;
+    border-color: #86efac;
+}
+.qp-whatsapp-btn:hover {
+    color: #166534;
+    background: #dcfce7;
+    border-color: #22c55e;
+}
 .qp-fs-toggle-btn { font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
 
 .qp-lapsed-banner {
