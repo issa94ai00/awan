@@ -275,4 +275,14 @@ class User extends Authenticatable
 
         return $employeeId && Customer::servedBy($employeeId)->whereKey($customerId)->exists();
     }
+
+    /** Wallet balance: credits minus debits in the wallet ledger. */
+    public function getWalletBalanceAttribute(): float
+    {
+        $row = \App\Models\WalletTransaction::where('user_id', $this->id)
+            ->selectRaw("COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE -amount END), 0) as balance")
+            ->first();
+
+        return round((float) $row->balance, 2);
+    }
 }

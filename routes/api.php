@@ -128,6 +128,18 @@ Route::prefix('v1')->middleware('web')->group(function () {
         Route::post('/flutter/cart/update', [FlutterCartController::class, 'update'])->name('api.flutter.cart.update');
         Route::post('/flutter/cart/remove', [FlutterCartController::class, 'remove'])->name('api.flutter.cart.remove');
         Route::post('/flutter/cart/clear', [FlutterCartController::class, 'clear'])->name('api.flutter.cart.clear');
+
+        // Storefront reviews, wishlist and wallet (read-only). Wallet charge is
+        // deliberately not routed: it would credit money without a payment.
+        Route::get('/flutter/products/{productId}/reviews', [\App\Http\Controllers\Api\FlutterReviewController::class, 'index'])->name('api.flutter.reviews.index');
+        Route::post('/flutter/products/{productId}/reviews', [\App\Http\Controllers\Api\FlutterReviewController::class, 'store'])->name('api.flutter.reviews.store');
+        Route::put('/flutter/reviews/{id}', [\App\Http\Controllers\Api\FlutterReviewController::class, 'update'])->name('api.flutter.reviews.update');
+        Route::delete('/flutter/reviews/{id}', [\App\Http\Controllers\Api\FlutterReviewController::class, 'destroy'])->name('api.flutter.reviews.destroy');
+        Route::get('/flutter/wishlist', [\App\Http\Controllers\Api\FlutterWishlistController::class, 'index'])->name('api.flutter.wishlist.index');
+        Route::post('/flutter/wishlist', [\App\Http\Controllers\Api\FlutterWishlistController::class, 'store'])->name('api.flutter.wishlist.store');
+        Route::delete('/flutter/wishlist/{id}', [\App\Http\Controllers\Api\FlutterWishlistController::class, 'destroy'])->name('api.flutter.wishlist.destroy');
+        Route::get('/flutter/wallet/balance', [\App\Http\Controllers\Api\FlutterWalletController::class, 'balance'])->name('api.flutter.wallet.balance');
+        Route::get('/flutter/wallet/history', [\App\Http\Controllers\Api\FlutterWalletController::class, 'history'])->name('api.flutter.wallet.history');
     });
 
     // Database documentation (schema, routes, security findings): admins only.
