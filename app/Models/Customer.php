@@ -9,6 +9,12 @@ use Illuminate\Database\Eloquent\Model;
 class Customer extends Model
 {
     use HasFactory, GuardsDeletionWithHistory;
+    use \App\Models\Concerns\Auditable;
+
+    protected string $auditModule = \App\Models\AuditLog::MODULE_CUSTOMERS;
+
+    /** Identity and credit terms only: balances and purchase totals move on every document, and credentials are never logged. */
+    protected array $auditOnly = ['name', 'email', 'phone', 'company', 'status', 'credit_limit', 'tax_number', 'currency', 'employee_id', 'address', 'city'];
 
     protected static function deletionBlockers(): array
     {

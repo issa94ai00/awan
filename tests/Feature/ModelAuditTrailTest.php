@@ -63,3 +63,33 @@ it('audits a product price change but not a stock counter change', function () {
     expect($log->module)->toBe(AuditLog::MODULE_PRODUCTS);
     expect($log->new_values)->not->toHaveKey('stock_quantity');
 });
+
+it('audits a customer credit-limit change but not balance movement or credentials', function () {
+    $customer = \App\Models\Customer::create(['name' => 'عميل تدقيق', 'phone' => '0999000111', 'credit_limit' => 1000]);
+    AuditLog::query()->delete();
+
+    $customer->update(['balance' => 250, 'total_purchases' => 250]);
+    expect(AuditLog::count())->toBe(0);
+
+    $customer->update(['credit_limit' => 5000]);
+    $log = AuditLog::where('entity_type', 'customer')->where('action', 'update')->first();
+
+    expect($log)->not->toBeNull();
+    expect((float) $log->old_values['credit_limit'])->toBe(1000.0);
+    expect((float) $log->new_values['credit_limit'])->toBe(5000.0);
+    expect($log->module)->toBe(AuditLog::MODULE_CUSTOMERS);
+});
+
+it('audits a supplier credit-limit change but not balance movement', function () {
+    $supplier = \App\Models\Supplier::create(['name' => 'مورد تدقيق', 'credit_limit' => 2000]);
+    AuditLog::query()->delete();
+
+    $supplier->update(['balance' => 300]);
+    expect(AuditLog::count())->toBe(0);
+
+    $supplier->update(['credit_limit' => 4000]);
+    $log = AuditLog::where('entity_type', 'supplier')->where('action', 'update')->first();
+
+    expect((float) $log->new_values['credit_limit'])->toBe(4000.0);
+    expect($log->module)->toBe(AuditLog::MODULE_SUPPLIERS);
+});
