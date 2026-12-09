@@ -36,6 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'not_sales_scoped' => DenySalesScoped::class,
             'not_sales_rep' => DenySalesRep::class,
             'edit_products' => EnsureCanEditProducts::class,
+            'field_gate' => \App\Http\Middleware\FieldAppGate::class,
         ]);
         $middleware->web(append: [
             SetLocale::class,

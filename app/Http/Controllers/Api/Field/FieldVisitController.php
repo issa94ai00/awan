@@ -1,0 +1,202 @@
+<?php
+
+namespace App\Http\Controllers\Api\Field;
+
+use App\Http\Controllers\Controller;
+use App\Models\Customer;
+use App\Models\FieldRoute;
+use App\Models\FieldVisit;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Visit schedules and routes (ERP-19): the day's plan, arrival with location,
+ * departure with an outcome, and photos. A rep works their own visits; a
+ * manager plans for any rep and sees them all.
+ */
+class FieldVisitController extends Controller
+{
+    private function employeeId(Request $request): ?int
+    {
+        return $request->user()->employee?->id;
+    }
+
+    private function scoped(Request $request)
+    {
+        $query = FieldVisit::query();
+
+        return $request->user()->isSalesScoped()
+            ? $query->where('employee_id', (int) $this->employeeId($request))
+            : $query;
+    }
+
+    private function find(Request $request, int $id): FieldVisit
+    {
+        return $this->scoped($request)->findOrFail($id);
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $query = $this->scoped($request)->with(['customer:id,name,phone,latitude,longitude', 'route:id,name', 'photos'])
+            ->orderBy('planned_date')->orderBy('sequence');
+
+        $query->whereDate('planned_date', $request->input('date', now()->toDateString()));
+
+        if ($request->filled('employee_id') && ! $request->user()->isSalesScoped()) {
+            $query->where('employee_id', (int) $request->employee_id);
+        }
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        return response()->json(['success' => true, 'data' => $query->get()]);
+    }
+
+    /** Plans a visit; reps plan for themselves, managers for any rep. */
+    public function store(Request $request): JsonResponse
+    {
+        $scoped = $request->user()->isSalesScoped();
+        $data = $request->validate([
+            'employee_id' => [$scoped ? 'nullable' : 'required', 'integer', 'exists:employees,id'],
+            'customer_id' => 'required|integer|exists:customers,id',
+            'route_id' => 'nullable|integer|exists:field_routes,id',
+            'planned_date' => 'required|date',
+            'sequence' => 'nullable|integer|min:0',
+        ]);
+
+        $employeeId = $scoped ? $this->employeeId($request) : (int) $data['employee_id'];
+        if (! $employeeId) {
+            return $this->fail('حسابك غير مرتبط بموظف.', 403);
+        }
+        if ($scoped && ! $request->user()->servesCustomer((int) $data['customer_id'])) {
+            return $this->fail('هذا العميل غير مسند إليك', 403);
+        }
+        if (Customer::whereKey($data['customer_id'])->value('approval_status') === 'pending_approval') {
+            return $this->fail('العميل بانتظار موافقة المدير ولا يمكن جدولة زيارته بعد.', 422);
+        }
+
+        $visit = FieldVisit::create([
+            'employee_id' => $employeeId,
+            'customer_id' => $data['customer_id'],
+            'route_id' => $data['route_id'] ?? null,
+            'planned_date' => $data['planned_date'],
+            'sequence' => $data['sequence'] ?? 0,
+            'status' => FieldVisit::STATUS_PLANNED,
+            'created_by' => $request->user()->id,
+        ]);
+
+        return response()->json(['success' => true, 'data' => $visit->load('customer:id,name')], 201);
+    }
+
+    /** Arrival: stamps the place and both clocks. */
+    public function checkIn(Request $request, int $visit): JsonResponse
+    {
+        $v = $this->find($request, $visit);
+        $data = $request->validate([
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
+            'accuracy' => 'nullable|numeric|min:0',
+        ]);
+
+        if ($v->status !== FieldVisit::STATUS_PLANNED) {
+            return $this->fail('الزيارة بدأت أو انتهت بالفعل.', 422);
+        }
+
+        $v->update([
+            'status' => FieldVisit::STATUS_IN_PROGRESS,
+            'check_in_at' => now(),
+            'device_check_in_at' => $request->attributes->get('device_time'),
+            'check_in_lat' => $data['latitude'],
+            'check_in_lng' => $data['longitude'],
+            'check_in_accuracy' => $data['accuracy'] ?? null,
+        ]);
+
+        return response()->json(['success' => true, 'data' => $v->fresh()]);
+    }
+
+    /** Departure with the visit's outcome. */
+    public function checkOut(Request $request, int $visit): JsonResponse
+    {
+        $v = $this->find($request, $visit);
+        $data = $request->validate([
+            'outcome' => 'required|in:'.implode(',', FieldVisit::OUTCOMES),
+            'outcome_notes' => 'nullable|string|max:2000',
+            'latitude' => 'nullable|numeric|between:-90,90',
+            'longitude' => 'nullable|numeric|between:-180,180|required_with:latitude',
+        ]);
+
+        if ($v->status !== FieldVisit::STATUS_IN_PROGRESS) {
+            return $this->fail('سجّل الوصول أولاً قبل المغادرة.', 422);
+        }
+
+        $v->update([
+            'status' => FieldVisit::STATUS_COMPLETED,
+            'check_out_at' => now(),
+            'device_check_out_at' => $request->attributes->get('device_time'),
+            'check_out_lat' => $data['latitude'] ?? null,
+            'check_out_lng' => $data['longitude'] ?? null,
+            'outcome' => $data['outcome'],
+            'outcome_notes' => $data['outcome_notes'] ?? null,
+        ]);
+
+        return response()->json(['success' => true, 'data' => $v->fresh()]);
+    }
+
+    public function skip(Request $request, int $visit): JsonResponse
+    {
+        $v = $this->find($request, $visit);
+        $data = $request->validate(['outcome_notes' => 'required|string|max:2000']);
+
+        if ($v->status !== FieldVisit::STATUS_PLANNED) {
+            return $this->fail('لا يمكن تخطي زيارة بدأت أو انتهت.', 422);
+        }
+
+        $v->update(['status' => FieldVisit::STATUS_SKIPPED, 'outcome_notes' => $data['outcome_notes']]);
+
+        return response()->json(['success' => true, 'data' => $v->fresh()]);
+    }
+
+    public function addPhoto(Request $request, int $visit): JsonResponse
+    {
+        $v = $this->find($request, $visit);
+        $request->validate(['photo' => 'required|image|max:8192', 'caption' => 'nullable|string|max:255']);
+
+        $path = $request->file('photo')->store('field/visits/'.$v->id, 'public');
+        $photo = $v->photos()->create([
+            'path' => $path,
+            'caption' => $request->input('caption'),
+            'taken_at' => $request->attributes->get('device_time') ?? now(),
+        ]);
+
+        return response()->json(['success' => true, 'data' => array_merge($photo->toArray(), ['url' => Storage::disk('public')->url($path)])], 201);
+    }
+
+    // ---- Routes (manager plans, rep reads) ----
+
+    public function routes(Request $request): JsonResponse
+    {
+        $query = FieldRoute::with('employee:id,name')->withCount('visits');
+        if ($request->user()->isSalesScoped()) {
+            $query->where('employee_id', (int) $this->employeeId($request));
+        }
+
+        return response()->json(['success' => true, 'data' => $query->orderBy('name')->get()]);
+    }
+
+    public function storeRoute(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'employee_id' => 'required|integer|exists:employees,id',
+            'weekday' => 'nullable|integer|between:0,6',
+        ]);
+
+        return response()->json(['success' => true, 'data' => FieldRoute::create($data)], 201);
+    }
+
+    private function fail(string $message, int $status): JsonResponse
+    {
+        return response()->json(['success' => false, 'message' => $message, 'data' => null], $status);
+    }
+}

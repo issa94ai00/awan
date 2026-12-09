@@ -118,6 +118,31 @@ class AuthController extends Controller
                 ], 401);
             }
 
+            // Second factor: a user who enrolled must present a code (or a
+            // one-time recovery code) after the password checks out.
+            $twoFactor = app(\App\Services\TwoFactorService::class);
+            if ($twoFactor->enabled($user)) {
+                if (! $request->filled('two_factor_code')) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'two_factor_required',
+                        'message' => 'أدخل رمز المصادقة الثنائية',
+                        'data' => null,
+                    ], 401);
+                }
+
+                if (! $twoFactor->challenge($user, (string) $request->two_factor_code)) {
+                    app(\App\Services\AuditService::class)->logFailedLogin($request->email ?: $request->phone, 'invalid_two_factor_code', $user->id);
+
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'two_factor_invalid',
+                        'message' => 'رمز المصادقة الثنائية غير صحيح',
+                        'data' => null,
+                    ], 401);
+                }
+            }
+
             // Revoke only this device's previous token so other devices stay logged in
             $deviceName = (string) $request->header('User-Agent', 'unknown_device');
             $user->tokens()->where('name', $deviceName)->delete();
@@ -144,6 +169,8 @@ class AuthController extends Controller
                     'user' => new UserResource($user),
                     'token' => $token,
                     'token_type' => 'Bearer',
+                    // Password rotation policy: `password_max_age_days` setting (0 = off).
+                    'must_change_password' => $this->passwordExpired($user),
                 ]
             ]);
 
@@ -298,6 +325,7 @@ class AuthController extends Controller
             $user->update([
                 'password' => Hash::make($request->password)
             ]);
+            $user->forceFill(['password_changed_at' => now()])->save();
 
             // Sign out every other device; the one that made the change stays
             // signed in so the user isn't bounced to the login screen.
@@ -417,5 +445,15 @@ class AuthController extends Controller
         $token = $request->user()->currentAccessToken();
 
         return $token instanceof PersonalAccessToken ? $token->id : null;
+    }
+
+    private function passwordExpired(User $user): bool
+    {
+        $days = (int) \App\Models\Setting::get('password_max_age_days', 0);
+        if ($days <= 0) {
+            return false;
+        }
+
+        return ($user->password_changed_at ?? $user->created_at)?->lt(now()->subDays($days)) ?? false;
     }
 }

@@ -260,6 +260,9 @@ Route::prefix('v1')->middleware('web')->group(function () {
     Route::put('/auth/profile', [AuthController::class, 'updateProfile'])->middleware('auth:sanctum')->name('api.auth.profile');
     Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->middleware('auth:sanctum')->name('api.auth.change-password');
     Route::get('/auth/sessions', [AuthController::class, 'sessions'])->middleware('auth:sanctum')->name('api.auth.sessions');
+    Route::post('/auth/2fa/setup', [\App\Http\Controllers\Api\TwoFactorController::class, 'setup'])->middleware('auth:sanctum')->name('api.auth.2fa.setup');
+    Route::post('/auth/2fa/confirm', [\App\Http\Controllers\Api\TwoFactorController::class, 'confirm'])->middleware('auth:sanctum')->name('api.auth.2fa.confirm');
+    Route::delete('/auth/2fa', [\App\Http\Controllers\Api\TwoFactorController::class, 'disable'])->middleware('auth:sanctum')->name('api.auth.2fa.disable');
     Route::delete('/auth/sessions', [AuthController::class, 'revokeOtherSessions'])->middleware('auth:sanctum')->name('api.auth.sessions.revoke-others');
     Route::delete('/auth/sessions/{id}', [AuthController::class, 'revokeSession'])->whereNumber('id')->middleware('auth:sanctum')->name('api.auth.sessions.revoke');
     
@@ -297,7 +300,9 @@ Route::prefix('v1')->middleware('web')->group(function () {
          * confirmation from a phone reserves stock, raises the invoice and posts
          * the ledger entries exactly as one from the back office does.
          */
-        Route::prefix('field')->group(function () {
+        Route::prefix('field')->middleware('field_gate')->group(function () {
+            require __DIR__.'/field.php';
+
             Route::get('/me', [FieldSessionController::class, 'me'])->name('api.field.me');
 
             // Customers: opened here so an offline queue can replay the creation

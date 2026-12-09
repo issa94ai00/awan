@@ -55,6 +55,16 @@ class FieldOrderController extends Controller
             ->with(['customer:id,name,phone', 'fulfillmentWarehouse:id,name,code'])
             ->whereIn('fulfillment_warehouse_id', $scope->warehouseIds());
 
+        // A confined rep sees the orders of their own customers (or ones
+        // assigned to them), not every order of the warehouse.
+        if ($request->user()->isSalesScoped() && $scope->employee()) {
+            $repId = $scope->employee()->id;
+            $query->where(function ($q) use ($repId) {
+                $q->where('assigned_employee_id', $repId)
+                    ->orWhereHas('customer', fn ($c) => $c->servedBy($repId));
+            });
+        }
+
         if ($request->boolean('mine') && $scope->employee()) {
             $query->where('assigned_employee_id', $scope->employee()->id);
         }
@@ -248,6 +258,13 @@ class FieldOrderController extends Controller
             $order = DB::transaction(function () use ($validated, $sourcedLines, $warehouseId, $scope, $request) {
                 $customer = $this->resolveCustomer($validated, $request->user());
 
+                // A customer a rep opened is not sellable until a manager approves.
+                if (in_array($customer->approval_status, ['pending_approval', 'rejected'], true)) {
+                    throw new RuntimeException($customer->approval_status === 'rejected'
+                        ? 'رُفض هذا العميل ولا يمكن البيع له.'
+                        : 'العميل بانتظار موافقة المدير ولا يمكن البيع له بعد.');
+                }
+
                 [$lines, $subtotal] = $this->priceLines($sourcedLines);
 
                 return $this->createOrder($validated, $customer, $lines, $subtotal, $warehouseId, $scope, $request);
@@ -300,6 +317,7 @@ class FieldOrderController extends Controller
             // number the moment any order is deleted.
             'order_number' => DocumentNumbers::format('sales_order', ((int) SalesOrder::max('id')) + 1),
             'customer_id' => $customer->id,
+            'device_created_at' => $request->attributes->get('device_time'),
             'status' => SalesOrder::STATUS_PENDING,
             'order_date' => now()->toDateString(),
             'expected_delivery' => $validated['expected_delivery'] ?? null,

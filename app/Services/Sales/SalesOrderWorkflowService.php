@@ -1780,6 +1780,17 @@ class SalesOrderWorkflowService
 
         $order->loadMissing('items.product', 'customer');
 
+        // The customer's limit applies when the order becomes an invoice.
+        if ($refusal = app(CreditLimitGuard::class)->check(
+            $order->customer_id ? (int) $order->customer_id : null,
+            round((float) $order->total - (float) ($order->paid_amount ?? 0), 5),
+            auth()->user(),
+            false,
+            $order->order_number ?? null
+        )) {
+            throw new RuntimeException($refusal);
+        }
+
         $invoice = Invoice::create([
             'invoice_number' => $this->nextInvoiceNumber(),
             'customer_id' => $order->customer_id,

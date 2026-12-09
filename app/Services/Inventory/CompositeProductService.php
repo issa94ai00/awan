@@ -5,6 +5,7 @@ namespace App\Services\Inventory;
 use App\Models\Product;
 use App\Models\ProductComponent;
 use App\Models\ProductWarehouseAssignment;
+use App\Models\StockMovement;
 use App\Models\WarehouseInventory;
 use Illuminate\Support\Facades\DB;
 
@@ -281,40 +282,40 @@ class CompositeProductService
                 ->where('assembly_order_id', $assemblyOrderId)
                 ->get();
 
-            // Consume components
-            foreach ($assemblyItems as $item) {
-                $inventory = WarehouseInventory::where('warehouse_id', $assemblyOrder->warehouse_id)
-                    ->where('product_id', $item->component_product_id)
-                    ->first();
+            // Components leave through the stock-movement layer so every unit
+            // is costed against FIFO; the parent then enters at what they cost.
+            $inventoryService = app(InventoryService::class);
+            $componentCost = 0.0;
 
-                if ($inventory) {
-                    // Consuming takes the units off the shelf, out of the sound
-                    // bucket and out of the hold together. `available_quantity`
-                    // was left untouched here, so the buckets no longer added up
-                    // to `quantity` and the row claimed sound stock it had eaten.
-                    $inventory->quantity -= $item->quantity_required;
-                    $inventory->available_quantity -= $item->quantity_required;
-                    $inventory->reserved_quantity = max(0, (int) $inventory->reserved_quantity - (int) $item->quantity_reserved);
-                    $inventory->save();
-                }
+            foreach ($assemblyItems as $item) {
+                $movement = $inventoryService->move(
+                    (int) $item->component_product_id,
+                    -(int) $item->quantity_required,
+                    (int) $assemblyOrder->warehouse_id,
+                    StockMovement::TYPE_OUT,
+                    [
+                        'key' => sprintf('assembly:%d:component:%d', $assemblyOrderId, $item->component_product_id),
+                        'reason' => 'استهلاك مكوّن في أمر تجميع #'.$assemblyOrderId,
+                        'source' => 'assembly',
+                        'consume_reserved' => (int) $item->quantity_reserved > 0,
+                    ]
+                );
+                $componentCost += (float) ($movement?->total_cost ?? 0);
             }
 
-            // Create assembled product inventory
-            $parentInventory = WarehouseInventory::firstOrCreate(
+            $assembled = (int) $assemblyOrder->quantity_to_assemble;
+            $inventoryService->move(
+                (int) $assemblyOrder->parent_product_id,
+                $assembled,
+                (int) $assemblyOrder->warehouse_id,
+                StockMovement::TYPE_IN,
                 [
-                    'warehouse_id' => $assemblyOrder->warehouse_id,
-                    'product_id' => $assemblyOrder->parent_product_id,
-                ],
-                [
-                    'quantity' => 0,
-                    'reserved_quantity' => 0,
-                    'available_quantity' => 0,
+                    'key' => sprintf('assembly:%d:parent', $assemblyOrderId),
+                    'reason' => 'منتج مركّب من أمر تجميع #'.$assemblyOrderId,
+                    'source' => 'assembly',
+                    'unit_cost' => $assembled > 0 ? round($componentCost / $assembled, 5) : 0,
                 ]
             );
-
-            $parentInventory->quantity += $assemblyOrder->quantity_to_assemble;
-            $parentInventory->available_quantity += $assemblyOrder->quantity_to_assemble;
-            $parentInventory->save();
 
             // Update assembly order status
             DB::table('product_assembly_orders')
@@ -379,30 +380,47 @@ class CompositeProductService
         DB::beginTransaction();
 
         try {
-            // Consume composite product
-            $inventory->quantity -= $quantity;
-            $inventory->available_quantity -= $quantity;
-            $inventory->save();
+            // The composite leaves at its FIFO cost, which is then spread over
+            // the components (by their list cost) as the cost they re-enter at.
+            $inventoryService = app(InventoryService::class);
+            $out = $inventoryService->move(
+                (int) $productId,
+                -(int) $quantity,
+                (int) $warehouseId,
+                StockMovement::TYPE_OUT,
+                [
+                    'reason' => 'تفكيك منتج مركّب',
+                    'source' => 'disassembly',
+                    'allow_negative' => false,
+                ]
+            );
+            $parentCost = (float) ($out?->total_cost ?? 0);
 
-            // Return components to inventory
+            $weights = $components->mapWithKeys(function ($component) use ($quantity) {
+                $price = (float) (Product::find($component->component_product_id)?->cost_price ?? 0);
+
+                return [$component->id => max($price, 0.0001) * $component->quantity_required * $quantity];
+            });
+            $weightSum = max($weights->sum(), 0.0001);
+
             foreach ($components as $component) {
-                $returnedQuantity = $component->quantity_required * $quantity;
+                $returnedQuantity = (int) ($component->quantity_required * $quantity);
+                if ($returnedQuantity <= 0) {
+                    continue;
+                }
+                $share = $parentCost * ($weights[$component->id] / $weightSum);
 
-                $componentInventory = WarehouseInventory::firstOrCreate(
+                $inventoryService->move(
+                    (int) $component->component_product_id,
+                    $returnedQuantity,
+                    (int) $warehouseId,
+                    StockMovement::TYPE_IN,
                     [
-                        'warehouse_id' => $warehouseId,
-                        'product_id' => $component->component_product_id,
-                    ],
-                    [
-                        'quantity' => 0,
-                        'reserved_quantity' => 0,
-                        'available_quantity' => 0,
+                        'reason' => 'مكوّن عائد من تفكيك منتج مركّب',
+                        'source' => 'disassembly',
+                        'unit_cost' => round($share / $returnedQuantity, 5),
                     ]
                 );
-
-                $componentInventory->quantity += $returnedQuantity;
-                $componentInventory->available_quantity += $returnedQuantity;
-                $componentInventory->save();
             }
 
             DB::commit();

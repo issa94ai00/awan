@@ -457,6 +457,22 @@ class InvoiceController extends Controller
                 ], 422);
             }
 
+            // A credit sale past the customer's limit needs a manager's approval.
+            if ($creditRefusal = app(\App\Services\Sales\CreditLimitGuard::class)->check(
+                isset($validated['customer_id']) ? (int) $validated['customer_id'] : null,
+                round($total - $paidAmount, 5),
+                $request->user(),
+                $request->boolean('override_credit_limit'),
+                'فاتورة جديدة'
+            )) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'credit_limit_exceeded',
+                    'message' => $creditRefusal,
+                    'errors' => ['customer_id' => [$creditRefusal]],
+                ], 422);
+            }
+
             // The header's warehouse, when every line agrees on one. A sale
             // split across warehouses (see items.*.warehouse_id) has no single
             // warehouse to report at the header level, so it stays null rather

@@ -452,7 +452,18 @@ class MrpService
     }
 
     /**
-     * Create a purchase order based on MRP recommendation
+     * Marker kept in the notes of every document MRP drafts, so a rerun can
+     * tell its own open drafts from a person's and not stack duplicates.
+     */
+    private function mrpMarker($assignment): string
+    {
+        return sprintf('[MRP:%d:%d]', $assignment->product_id, $assignment->warehouse_id);
+    }
+
+    /**
+     * Drafts a purchase order (pending, needs a person's approval) from an
+     * MRP recommendation. Returns null when there is no supplier or a draft
+     * for the same product and warehouse is already waiting.
      */
     private function createPurchaseOrder($assignment, $recommendation)
     {
@@ -460,33 +471,99 @@ class MrpService
             return null;
         }
 
-        // This would integrate with your existing PurchaseOrder model
-        // For now, return a placeholder
-        return [
-            'type' => 'purchase_order',
-            'supplier_id' => $assignment->supplier_id,
-            'warehouse_id' => $assignment->warehouse_id,
-            'product_id' => $assignment->product_id,
-            'quantity' => $recommendation['quantity'],
-            'expected_date' => $recommendation['required_by'] ?? now()->addDays($assignment->lead_time_days),
-            'status' => 'draft',
-        ];
+        $marker = $this->mrpMarker($assignment);
+        $qty = (int) ceil((float) $recommendation['quantity']);
+        if ($qty <= 0 || \App\Models\PurchaseOrder::where('status', \App\Models\PurchaseOrder::STATUS_PENDING)
+            ->where('notes', 'like', $marker . '%')->exists()) {
+            return null;
+        }
+
+        $product = $assignment->product;
+        $price = (float) ($product->cost_price ?? 0);
+        $total = round($price * $qty, 5);
+
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($assignment, $recommendation, $marker, $qty, $price, $total, $product) {
+            $order = \App\Models\PurchaseOrder::create([
+                'supplier_id' => $assignment->supplier_id,
+                'order_number' => \App\Support\DocumentNumbers::format('purchase_order', ((int) \App\Models\PurchaseOrder::max('id')) + 1),
+                'status' => \App\Models\PurchaseOrder::STATUS_PENDING,
+                'subtotal' => $total,
+                'total' => $total,
+                'tax' => 0,
+                'discount' => 0,
+                'order_date' => now()->toDateString(),
+                'due_date' => $recommendation['required_by'] ?? now()->addDays((int) $assignment->lead_time_days)->toDateString(),
+                'notes' => $marker . ' مسودة من تخطيط MRP — تتطلب موافقة بشرية. السبب: ' . ($recommendation['message'] ?? $recommendation['action']),
+                'created_by' => auth()->id(),
+            ]);
+
+            $order->items()->create([
+                'product_id' => $assignment->product_id,
+                'product_name' => $product->name_ar ?? $product->name ?? '',
+                'quantity' => $qty,
+                'unit_price' => $price,
+                'total_price' => $total,
+            ]);
+
+            return [
+                'type' => 'purchase_order',
+                'id' => $order->id,
+                'order_number' => $order->order_number,
+                'supplier_id' => $assignment->supplier_id,
+                'warehouse_id' => $assignment->warehouse_id,
+                'product_id' => $assignment->product_id,
+                'quantity' => $qty,
+                'status' => 'pending_approval',
+                'reason' => $recommendation['message'] ?? null,
+            ];
+        });
     }
 
     /**
-     * Create an inventory transfer based on MRP recommendation
+     * Drafts a pending warehouse transfer (awaiting the source warehouse's
+     * approval) from an MRP recommendation.
      */
     private function createInventoryTransfer($assignment, $recommendation)
     {
-        // This would integrate with your existing InventoryTransfer model
-        // For now, return a placeholder
-        return [
-            'type' => 'inventory_transfer',
-            'from_warehouse_id' => $recommendation['source_warehouse_id'],
-            'to_warehouse_id' => $assignment->warehouse_id,
-            'product_id' => $assignment->product_id,
-            'quantity' => min($recommendation['quantity'], $recommendation['available_quantity']),
-            'status' => 'pending',
-        ];
+        $from = $recommendation['source_warehouse_id'] ?? null;
+        $qty = (int) floor(min((float) $recommendation['quantity'], (float) ($recommendation['available_quantity'] ?? $recommendation['quantity'])));
+        if (! $from || $qty <= 0 || (int) $from === (int) $assignment->warehouse_id) {
+            return null;
+        }
+
+        $marker = $this->mrpMarker($assignment);
+        if (InventoryTransfer::where('status', InventoryTransfer::STATUS_PENDING)->where('notes', 'like', $marker . '%')->exists()) {
+            return null;
+        }
+
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($assignment, $recommendation, $from, $qty, $marker) {
+            $transfer = InventoryTransfer::create([
+                'transfer_number' => \App\Support\DocumentNumbers::format('inventory_transfer', ((int) InventoryTransfer::max('id')) + 1),
+                'from_warehouse_id' => $from,
+                'to_warehouse_id' => $assignment->warehouse_id,
+                'status' => InventoryTransfer::STATUS_PENDING,
+                'requested_at' => now(),
+                'notes' => $marker . ' مسودة من تخطيط MRP — تتطلب موافقة بشرية. السبب: ' . ($recommendation['message'] ?? $recommendation['action']),
+                'created_by' => auth()->id(),
+            ]);
+
+            \App\Models\InventoryTransferItem::create([
+                'transfer_id' => $transfer->id,
+                'product_id' => $assignment->product_id,
+                'quantity_requested' => $qty,
+            ]);
+
+            return [
+                'type' => 'inventory_transfer',
+                'id' => $transfer->id,
+                'transfer_number' => $transfer->transfer_number,
+                'from_warehouse_id' => $from,
+                'to_warehouse_id' => $assignment->warehouse_id,
+                'product_id' => $assignment->product_id,
+                'quantity' => $qty,
+                'status' => 'pending_approval',
+                'reason' => $recommendation['message'] ?? null,
+            ];
+        });
     }
 }

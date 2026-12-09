@@ -19,6 +19,9 @@ Schedule::command('db:backup')
     ->dailyAt('05:00')
     ->withoutOverlapping();
 
+// Location trail retention (ERP-22).
+Schedule::command('field:prune-locations')->dailyAt('04:30');
+
 /*
 |--------------------------------------------------------------------------
 | The monthly accounting run

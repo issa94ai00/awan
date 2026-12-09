@@ -14,6 +14,7 @@ class SalesOrder extends Model
 
     protected $fillable = [
         'order_number',
+        'device_created_at',
         'revision',
         'customer_id',
         'quote_id',

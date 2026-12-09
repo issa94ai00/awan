@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Field;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CustomerResource;
 use App\Models\Customer;
+use App\Models\User;
 use App\Rules\PhoneNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -45,7 +46,25 @@ class FieldCustomerController extends Controller
             return $this->ok($customer, 200);
         }
 
-        $customer = Customer::create($validated);
+        // A customer a rep opens waits for a manager's approval (ERP-20).
+        $needsApproval = $user->isSalesScoped();
+        $customer = Customer::create($validated + ($needsApproval ? [
+            'approval_status' => 'pending_approval',
+            'approval_requested_by' => $user->id,
+        ] : []));
+
+        if ($needsApproval) {
+            app(\App\Services\NotificationService::class)->sendToUsers(
+                array_unique(array_merge(
+                    app(\App\Services\NotificationService::class)->adminIds(),
+                    User::whereHas('roles', fn ($q) => $q->where('name', 'manager'))->pluck('id')->all()
+                )),
+                'عميل جديد بانتظار الموافقة',
+                sprintf('%s أضاف العميل %s.', $user->name, $customer->name),
+                'info',
+                ['customer_id' => $customer->id]
+            );
+        }
 
         // A customer a rep opens is theirs to serve from the first sale.
         if ($user->isSalesScoped() && $user->employee) {
