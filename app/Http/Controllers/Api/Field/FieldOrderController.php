@@ -245,7 +245,7 @@ class FieldOrderController extends Controller
 
         try {
             $order = DB::transaction(function () use ($validated, $sourcedLines, $warehouseId, $scope, $request) {
-                $customer = $this->resolveCustomer($validated);
+                $customer = $this->resolveCustomer($validated, $request->user());
 
                 [$lines, $subtotal] = $this->priceLines($sourcedLines);
 
@@ -546,23 +546,41 @@ class FieldOrderController extends Controller
      * Finds or opens the customer. Matching on phone keeps a walk-in from
      * becoming a new customer record on every visit.
      */
-    private function resolveCustomer(array $validated): Customer
+    private function resolveCustomer(array $validated, $user): Customer
     {
         if (!empty($validated['customer_id'])) {
-            return Customer::findOrFail($validated['customer_id']);
+            return $this->ensureServed($user, Customer::findOrFail($validated['customer_id']));
         }
 
         $phone = $validated['customer_phone'] ?? null;
 
         $existing = $phone ? Customer::where('phone', $phone)->first() : null;
         if ($existing) {
-            return $existing;
+            return $this->ensureServed($user, $existing);
         }
 
-        return Customer::create([
+        $customer = Customer::create([
             'name' => $validated['customer_name'],
             'phone' => $phone,
         ]);
+
+        // A rep's walk-in is theirs from the first sale; without the link the
+        // served-customer check would lock them out of selling to it again.
+        if ($user->isSalesScoped() && $user->employee) {
+            $customer->assignEmployee($user->employee->id);
+        }
+
+        return $customer;
+    }
+
+    /** A sales-scoped rep may only sell to customers they serve (Customer::scopeServedBy). */
+    private function ensureServed($user, Customer $customer): Customer
+    {
+        if (! $user->servesCustomer($customer->id)) {
+            throw new RuntimeException('هذا العميل غير مسند إليك. يمكنك البيع لعملائك فقط.');
+        }
+
+        return $customer;
     }
 
     /** Refuses an order that belongs to a warehouse outside the caller's scope. */
