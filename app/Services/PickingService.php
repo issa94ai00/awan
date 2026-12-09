@@ -7,7 +7,6 @@ use App\Models\PickingListItem;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderItem;
 use App\Models\WarehouseBin;
-use App\Models\WarehouseInventory;
 use App\Support\DocumentNumbers;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -565,56 +564,5 @@ class PickingService
                 ];
             })
             ->sortByDesc('completion_rate');
-    }
-
-    /**
-     * Suggest optimal picking order for multiple orders
-     */
-    public function suggestBatchPicking(array $orderIds, $warehouseId): array
-    {
-        $orders = SalesOrder::with('items')->whereIn('id', $orderIds)->get();
-
-        if ($orders->isEmpty()) {
-            return [];
-        }
-
-        // Group items by bin
-        $binGroups = collect();
-
-        foreach ($orders as $order) {
-            foreach ($order->items as $item) {
-                $bin = $this->findBestBinForItem($item, $warehouseId);
-                if ($bin) {
-                    $binKey = $bin->id;
-                    if (!$binGroups->has($binKey)) {
-                        $binGroups->put($binKey, [
-                            'bin' => $bin,
-                            'items' => collect(),
-                        ]);
-                    }
-                    $binGroups[$binKey]['items']->push([
-                        'order_id' => $order->id,
-                        'order_item_id' => $item->id,
-                        'product_id' => $item->product_id,
-                        'quantity' => $item->quantity,
-                    ]);
-                }
-            }
-        }
-
-        // Sort bins by location
-        $sortedBins = $binGroups->sortBy(function ($group) {
-            $bin = $group['bin'];
-            $zoneOrder = match($bin->zone) {
-                'A' => 1,
-                'B' => 2,
-                'C' => 3,
-                'D' => 4,
-                default => 5,
-            };
-            return $zoneOrder * 1000 + ($bin->aisle ?? 0) * 100 + ($bin->shelf ?? 0) * 10;
-        });
-
-        return $sortedBins->values()->toArray();
     }
 }

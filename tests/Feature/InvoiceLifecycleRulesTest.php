@@ -178,3 +178,16 @@ test('the list summarises money over the search and filters by payment', functio
         ->and((float) $row['outstanding'])->toEqual(-50.0)
         ->and($row['allowed_statuses'])->toBe(['confirmed', 'cancelled']);
 });
+
+test('the list search also finds an invoice by the product or SKU on its lines', function () {
+    $invoice = ($this->sell)(1, 0);
+    ($this->sell)(1, 0);
+    $this->product->update(['sku' => 'ZZ-SEARCH-77']);
+
+    $ids = fn (string $q) => collect($this->actingAs($this->user)
+        ->getJson('/api/v1/invoices?lean=1&with_summary=1&search='.urlencode($q))
+        ->assertOk()->json('data.invoices'))->pluck('id')->all();
+
+    expect($ids('ZZ-SEARCH-77'))->toContain($invoice->id)
+        ->and($ids('no-such-thing-xyz'))->toBe([]);
+});

@@ -429,21 +429,6 @@ class InventoryCostingService
         return $updatedCount;
     }
 
-    /**
-     * Returns units to stock by reopening a layer at the cost they left at.
-     *
-     * A return must come back in at what it went out at, not at today's price —
-     * otherwise cancelling a sale quietly changes what the inventory is worth.
-     */
-    public function returnLayer(int $productId, int $warehouseId, int $quantity, float $unitCost, ?int $variantId = null): void
-    {
-        $this->addLayer($productId, $warehouseId, $quantity, $unitCost, [
-            'source' => 'return',
-            'reference' => 'إرجاع بضاعة',
-            'product_variant_id' => $variantId,
-        ]);
-    }
-
     /** The value of everything currently held, at what was paid for it. */
     public function valueOnHand(?int $warehouseId = null): float
     {

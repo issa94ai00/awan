@@ -167,29 +167,6 @@ class PackingService
     }
 
     /**
-     * Suggest optimal box type based on items
-     */
-    public function suggestBoxType(PackingList $packingList): string
-    {
-        $totalVolume = $packingList->items->sum(function ($item) {
-            return $item->getVolumeAttribute();
-        });
-
-        $totalWeight = $packingList->total_weight;
-
-        // Box type suggestions based on volume and weight
-        if ($totalVolume < 1000 && $totalWeight < 1) {
-            return 'small';
-        } elseif ($totalVolume < 5000 && $totalWeight < 5) {
-            return 'medium';
-        } elseif ($totalVolume < 15000 && $totalWeight < 15) {
-            return 'large';
-        } else {
-            return 'pallet';
-        }
-    }
-
-    /**
      * Create shipping manifest from packing lists
      */
     public function createShippingManifest(array $packingListIds, $carrierId = null, $carrierName = null): ShippingManifest

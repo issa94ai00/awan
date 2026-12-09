@@ -118,6 +118,7 @@ it('keeps barcodes unique across products, variants and units', function () {
 it('warns when an invoice line sells below cost, and stays quiet otherwise', function () {
     $below = $this->actingAs($this->user)->postJson('/api/v1/invoices', [
         'items' => [['product_id' => $this->product->id, 'quantity' => 2, 'unit_price' => 30, 'warehouse_id' => $this->warehouse->id]],
+        'paid_amount' => 60,
     ])->assertCreated();
 
     expect($below->json('warnings'))->toHaveCount(1)
@@ -125,6 +126,7 @@ it('warns when an invoice line sells below cost, and stays quiet otherwise', fun
 
     $fine = $this->actingAs($this->user)->postJson('/api/v1/invoices', [
         'items' => [['product_id' => $this->product->id, 'quantity' => 1, 'unit_price' => 100, 'warehouse_id' => $this->warehouse->id]],
+        'paid_amount' => 100,
     ])->assertCreated();
 
     expect($fine->json('warnings'))->toBeNull();

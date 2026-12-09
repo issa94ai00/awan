@@ -237,10 +237,12 @@ test('a rep records payments from their own customers only', function () {
 });
 
 test('a rep collects at delivery from their own customers only', function () {
-    $shipped = function (Customer $customer) {
+    // A rep owns an order they raised or that is assigned to them (a rep's own
+    // orders are always assigned to them on creation).
+    $shipped = function (Customer $customer, ?int $assignee = null) {
         $order = \App\Models\SalesOrder::create([
             'order_number' => 'SO-REP-'.uniqid(), 'customer_id' => $customer->id,
-            'subtotal' => 100, 'total' => 100, 'status' => 'shipped',
+            'subtotal' => 100, 'total' => 100, 'status' => 'shipped', 'assigned_employee_id' => $assignee,
         ]);
         \App\Models\Invoice::create([
             'invoice_number' => 'INV-'.$order->order_number, 'customer_id' => $customer->id, 'sales_order_id' => $order->id,
@@ -252,16 +254,16 @@ test('a rep collects at delivery from their own customers only', function () {
     $settle = ['status' => 'delivered', 'settle' => true, 'payment_method' => 'cash'];
     $api = $this->actingAs($this->rep1, 'sanctum');
 
+    // Another rep's order is out of reach: since order revisions a rep moves
+    // only their own orders (shipped → delivered), so neither collecting on it
+    // nor delivering it is allowed, and nothing about it changes.
     $foreign = $shipped($this->others);
-    $api->postJson("/api/v1/sales-orders/{$foreign->id}/transition", $settle)->assertUnprocessable();
-    // The whole delivery is rolled back and no money is booked.
+    $api->postJson("/api/v1/sales-orders/{$foreign->id}/transition", $settle)->assertForbidden();
+    $api->postJson("/api/v1/sales-orders/{$foreign->id}/transition", ['status' => 'delivered'])->assertForbidden();
     expect($foreign->fresh()->status)->toBe('shipped');
     expect(\App\Models\Payment::count())->toBe(0);
 
-    // Delivering it without collecting is still allowed.
-    $api->postJson("/api/v1/sales-orders/{$foreign->id}/transition", ['status' => 'delivered'])->assertOk();
-
-    $own = $shipped($this->ownByLink);
+    $own = $shipped($this->ownByLink, $this->emp1->id);
     $api->postJson("/api/v1/sales-orders/{$own->id}/transition", $settle)->assertOk();
     expect(\App\Models\Payment::where('sales_order_id', $own->id)->exists())->toBeTrue();
 

@@ -48,14 +48,6 @@ class RmaSettlementService
             ->sum(fn (RmaItem $item) => $item->refundableNow());
     }
 
-    /** Credit carried by the exchange lines, applied against the replacement order. */
-    public function exchangeCredit(RmaRequest $rmaRequest): float
-    {
-        return (float) $rmaRequest->items
-            ->where('resolution', RmaItem::RESOLUTION_EXCHANGE)
-            ->sum(fn (RmaItem $item) => $item->refundableNow());
-    }
-
     /**
      * Records the money side of a completed return.
      *

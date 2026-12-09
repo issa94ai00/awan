@@ -6,9 +6,6 @@ use App\Models\SalesOrder;
 use App\Models\PurchaseOrder;
 use App\Models\Invoice;
 use App\Models\JournalEntryHeader;
-use App\Models\LedgerAccount;
-use App\Models\AnalyticsMetric;
-use App\Models\AnalyticsDataPoint;
 use Illuminate\Support\Collection;
 
 class FinancialAnalyticsService
@@ -270,48 +267,6 @@ class FinancialAnalyticsService
             'gross_profit_margin' => $summary['gross_margin'],
             'operating_profit_margin' => $summary['operating_margin'],
         ];
-    }
-
-    /**
-     * Record financial metrics
-     */
-    public function recordMetrics($date = null): void
-    {
-        $date = $date ?? now()->toDateString();
-        $fromDate = now()->subDay()->toDateString();
-
-        $summary = $this->getFinancialSummary($fromDate, $date);
-
-        // Revenue metric
-        $this->recordMetric('daily_revenue', $summary['revenue'], $date);
-
-        // Gross profit metric
-        $this->recordMetric('daily_gross_profit', $summary['gross_profit'], $date);
-
-        // Operating profit metric
-        $this->recordMetric('daily_operating_profit', $summary['operating_profit'], $date);
-    }
-
-    /**
-     * Record a single metric
-     */
-    protected function recordMetric($key, $value, $date): void
-    {
-        $metric = AnalyticsMetric::where('metric_key', $key)->first();
-        
-        if (!$metric) {
-            return;
-        }
-
-        AnalyticsDataPoint::updateOrCreate(
-            [
-                'metric_id' => $metric->id,
-                'recorded_date' => $date,
-            ],
-            [
-                'value' => $value,
-            ]
-        );
     }
 
     /**

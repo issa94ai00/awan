@@ -52,6 +52,7 @@ it('records what the issued goods cost on the invoice line', function () {
         'items' => [
             ['product_id' => $this->product->id, 'quantity' => 3, 'unit_price' => 250, 'warehouse_id' => $this->warehouse->id],
         ],
+        'paid_amount' => 750,
     ])->assertCreated();
 
     $line = InvoiceItem::first();
@@ -69,6 +70,7 @@ it('reports that cost rather than re-deriving one from the catalogue', function 
         'items' => [
             ['product_id' => $this->product->id, 'quantity' => 2, 'unit_price' => 250, 'warehouse_id' => $this->warehouse->id],
         ],
+        'paid_amount' => 500,
     ])->assertCreated();
 
     // The supplier's price moves after the sale is closed. The sale does not.
@@ -103,6 +105,7 @@ it('costs each line against the warehouse it actually left', function () {
             ['product_id' => $this->product->id, 'quantity' => 1, 'unit_price' => 250, 'warehouse_id' => $this->warehouse->id],
             ['product_id' => $this->product->id, 'quantity' => 1, 'unit_price' => 250, 'warehouse_id' => $other->id],
         ],
+        'paid_amount' => 500,
     ])->assertCreated();
 
     $costs = InvoiceItem::orderBy('id')->pluck('total_cost')->map(fn ($cost) => (float) $cost)->all();

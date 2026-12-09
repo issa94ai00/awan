@@ -224,3 +224,21 @@ it('does not hand out a login for an existing customer through subscribe', funct
 
     expect(\Illuminate\Support\Facades\Hash::check('original-secret', Customer::where('phone', '966500004321')->value('password')))->toBeTrue();
 });
+
+it('takes a warehouse split from a signed-in rep, not from a guest', function () {
+    $warehouse = mobileWarehouse();
+    $rep = User::factory()->create();
+    mobileEmployee($warehouse, 'rep.split@example.com', $rep);
+    $line = fn () => ['product_id' => mobileProduct()->id, 'quantity' => 2, 'allocations' => [['warehouse_id' => $warehouse->id, 'quantity' => 2]]];
+
+    $guest = $this->postJson('/api/v1/purchase-requests', ['name' => 'ضيف', 'phone' => '966500002468', 'items' => [$line()]])->assertStatus(201);
+    $staff = $this->actingAs($rep, 'sanctum')->postJson('/api/v1/purchase-requests', ['name' => 'عميل مندوب', 'phone' => '966500001357', 'items' => [$line()]])->assertStatus(201);
+
+    $allocated = fn ($response) => \App\Models\SalesOrderItemAllocation::whereIn(
+        'sales_order_item_id',
+        \App\Models\SalesOrderItem::where('sales_order_id', SalesOrder::where('order_number', $response->json('data.order_number'))->value('id'))->select('id')
+    )->count();
+
+    expect($allocated($guest))->toBe(0)
+        ->and($allocated($staff))->toBe(1);
+});

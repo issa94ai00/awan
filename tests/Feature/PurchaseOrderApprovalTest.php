@@ -190,17 +190,26 @@ it('lets a received order still be saved from the edit form', function () {
     expect($order->fresh()->notes)->toBe('وصلت ناقصة قطعتين');
 });
 
-it('allows sells user to create a draft purchase order', function () {
+/*
+ * A non-admin buyer may raise a purchase order but not approve it. The buyer
+ * here is an `accountant` (the purchasing routes admit admin, manager, sells
+ * and accountant) with the purchases module: since sales staff (`sells`)
+ * became sales reps they cannot touch purchase orders at all (not_sales_rep),
+ * which is pinned by the last test below.
+ */
+function nonAdminBuyer(): User
+{
     $purchases = Feature::firstOrCreate(['key' => 'purchases'], ['name_ar' => 'المشتريات', 'name_en' => 'Purchases', 'group' => 'purchases', 'is_enabled' => true]);
-    $sellsRole = Role::firstOrCreate(['name' => 'sells'], ['display_name' => 'sells', 'guard_name' => 'web']);
-    $sellsRole->features()->syncWithoutDetaching([$purchases->id]);
-    $sellsUser = User::factory()->create([
-        'is_admin' => false,
-        'role_id' => $sellsRole->id,
-    ]);
-    $sellsUser->roles()->sync([$sellsRole->id]);
+    $role = Role::firstOrCreate(['name' => 'accountant'], ['display_name' => 'accountant', 'guard_name' => 'web']);
+    $role->features()->syncWithoutDetaching([$purchases->id]);
+    $user = User::factory()->create(['is_admin' => false, 'role_id' => $role->id]);
+    $user->roles()->sync([$role->id]);
 
-    $response = $this->actingAs($sellsUser)
+    return $user;
+}
+
+it('allows a non-admin buyer to create a draft purchase order', function () {
+    $response = $this->actingAs(nonAdminBuyer())
         ->postJson('/api/v1/admin/purchase-orders', [
             'supplier_id' => $this->supplier->id,
             'status' => 'pending',
@@ -215,17 +224,8 @@ it('allows sells user to create a draft purchase order', function () {
         ->and(PurchaseOrder::find($response->json('data.id'))->status)->toBe('pending');
 });
 
-it('forbids sells user from creating an already approved purchase order', function () {
-    $purchases = Feature::firstOrCreate(['key' => 'purchases'], ['name_ar' => 'المشتريات', 'name_en' => 'Purchases', 'group' => 'purchases', 'is_enabled' => true]);
-    $sellsRole = Role::firstOrCreate(['name' => 'sells'], ['display_name' => 'sells', 'guard_name' => 'web']);
-    $sellsRole->features()->syncWithoutDetaching([$purchases->id]);
-    $sellsUser = User::factory()->create([
-        'is_admin' => false,
-        'role_id' => $sellsRole->id,
-    ]);
-    $sellsUser->roles()->sync([$sellsRole->id]);
-
-    $this->actingAs($sellsUser)
+it('forbids a non-admin buyer from creating an already approved purchase order', function () {
+    $this->actingAs(nonAdminBuyer())
         ->postJson('/api/v1/admin/purchase-orders', [
             'supplier_id' => $this->supplier->id,
             'status' => 'confirmed',
@@ -238,19 +238,10 @@ it('forbids sells user from creating an already approved purchase order', functi
         ->assertJsonPath('message', 'فقط المسؤول يمكنه اعتماد طلب الشراء');
 });
 
-it('forbids sells user from approving a pending purchase order', function () {
+it('forbids a non-admin buyer from approving a pending purchase order', function () {
     $order = ($this->makeOrder)('pending');
 
-    $purchases = Feature::firstOrCreate(['key' => 'purchases'], ['name_ar' => 'المشتريات', 'name_en' => 'Purchases', 'group' => 'purchases', 'is_enabled' => true]);
-    $sellsRole = Role::firstOrCreate(['name' => 'sells'], ['display_name' => 'sells', 'guard_name' => 'web']);
-    $sellsRole->features()->syncWithoutDetaching([$purchases->id]);
-    $sellsUser = User::factory()->create([
-        'is_admin' => false,
-        'role_id' => $sellsRole->id,
-    ]);
-    $sellsUser->roles()->sync([$sellsRole->id]);
-
-    $this->actingAs($sellsUser)
+    $this->actingAs(nonAdminBuyer())
         ->putJson("/api/v1/admin/purchase-orders/{$order->id}/status", ['status' => 'confirmed'])
         ->assertStatus(403)
         ->assertJsonPath('message', 'فقط المسؤول يمكنه اعتماد طلب الشراء');
@@ -258,6 +249,31 @@ it('forbids sells user from approving a pending purchase order', function () {
     expect($order->fresh()->status)->toBe('pending');
 });
 
+it('keeps sales reps out of purchase orders altogether', function () {
+    $order = ($this->makeOrder)('pending');
+    $purchases = Feature::firstOrCreate(['key' => 'purchases'], ['name_ar' => 'المشتريات', 'name_en' => 'Purchases', 'group' => 'purchases', 'is_enabled' => true]);
+    $sellsRole = Role::firstOrCreate(['name' => 'sells'], ['display_name' => 'sells', 'guard_name' => 'web']);
+    $sellsRole->features()->syncWithoutDetaching([$purchases->id]);
+    $rep = User::factory()->create(['is_admin' => false, 'role_id' => $sellsRole->id]);
+    $rep->roles()->sync([$sellsRole->id]);
+
+    $this->actingAs($rep)
+        ->postJson('/api/v1/admin/purchase-orders', [
+            'supplier_id' => $this->supplier->id,
+            'status' => 'pending',
+            'order_date' => '2026-10-15',
+            'items' => [['product_id' => $this->product->id, 'quantity' => 1, 'unit_price' => 50]],
+        ])
+        ->assertStatus(403)
+        ->assertJsonPath('message', 'هذا الإجراء خارج صلاحيات موظف المبيعات.');
+
+    $this->actingAs($rep)
+        ->putJson("/api/v1/admin/purchase-orders/{$order->id}/status", ['status' => 'confirmed'])
+        ->assertStatus(403);
+
+    expect(PurchaseOrder::count())->toBe(1)
+        ->and($order->fresh()->status)->toBe('pending');
+});
 
 it('names who requested the order, in the list and on the order', function () {
     $requester = User::factory()->create(['name' => 'سامر المشتريات']);

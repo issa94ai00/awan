@@ -6,7 +6,6 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Support\Collection;
-use Spatie\Permission\PermissionRegistrar;
 
 /**
  * The rules that stop the access screens from being a privilege-escalation
@@ -108,10 +107,5 @@ class AccessControlService
         // Through query(): User::role() is the primary-role relation, which
         // shadows Spatie's static role scope.
         return User::query()->role('master')->count();
-    }
-
-    public function forgetCache(): void
-    {
-        app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 }

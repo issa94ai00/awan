@@ -7,8 +7,6 @@ use App\Models\PackingList;
 use App\Models\ShippingManifest;
 use App\Models\CycleCount;
 use App\Models\WarehouseBin;
-use App\Models\AnalyticsMetric;
-use App\Models\AnalyticsDataPoint;
 use Illuminate\Support\Collection;
 
 class WarehouseAnalyticsService
@@ -251,51 +249,6 @@ class WarehouseAnalyticsService
             })
             ->sortByDesc('completion_rate')
             ->values();
-    }
-
-    /**
-     * Record warehouse metrics
-     */
-    public function recordMetrics($warehouseId, $date = null): void
-    {
-        $date = $date ?? now()->toDateString();
-        $fromDate = now()->subDay()->toDateString();
-        $toDate = $date;
-
-        $performance = $this->getWarehousePerformance($warehouseId, $fromDate, $toDate);
-        $binUtilization = $this->getBinUtilization($warehouseId);
-
-        // Overall efficiency metric
-        $this->recordMetric('warehouse_efficiency', $performance['overall_efficiency'], $date, $warehouseId);
-
-        // Bin utilization metric
-        $this->recordMetric('bin_utilization', $binUtilization['avg_utilization'], $date, $warehouseId);
-
-        // Picking completion rate
-        $this->recordMetric('picking_completion_rate', $performance['picking']['completion_rate'], $date, $warehouseId);
-    }
-
-    /**
-     * Record a single metric
-     */
-    protected function recordMetric($key, $value, $date, $warehouseId): void
-    {
-        $metric = AnalyticsMetric::where('metric_key', $key)->first();
-        
-        if (!$metric) {
-            return;
-        }
-
-        AnalyticsDataPoint::updateOrCreate(
-            [
-                'metric_id' => $metric->id,
-                'warehouse_id' => $warehouseId,
-                'recorded_date' => $date,
-            ],
-            [
-                'value' => $value,
-            ]
-        );
     }
 
     /**

@@ -128,6 +128,7 @@ it('issues and gives back a direct invoice line in base units', function () {
             'unit_price' => 120,
             'warehouse_id' => $this->warehouse->id,
         ]],
+        'paid_amount' => 360,
     ])->assertCreated();
 
     $line = InvoiceItem::first();
@@ -151,6 +152,7 @@ it('refuses an invoice for more boxes than the shelf holds', function () {
             'unit_price' => 120,
             'warehouse_id' => $this->warehouse->id,
         ]],
+        'paid_amount' => 1080,
     ])->assertUnprocessable();
 
     expect(($this->onHand)())->toBe(100);
@@ -173,6 +175,7 @@ it('ignores a unit that belongs to another product', function () {
             'unit_price' => 10,
             'warehouse_id' => $this->warehouse->id,
         ]],
+        'paid_amount' => 10,
     ])->assertCreated();
 
     expect(($this->onHand)())->toBe(99)
@@ -212,6 +215,7 @@ describe('weight units', function () {
         // Sold two kilos before it had any unit.
         $this->actingAs($this->user)->postJson('/api/v1/invoices', [
             'items' => [['product_id' => $this->hose->id, 'quantity' => 2, 'unit_price' => 3.6, 'warehouse_id' => $this->warehouse->id]],
+            'paid_amount' => 7.2,
         ])->assertCreated();
 
         $this->generate = fn () => $this->actingAs($this->user)
@@ -267,6 +271,7 @@ describe('weight units', function () {
                 ['product_id' => $this->hose->id, 'product_unit_id' => $kilo->id, 'quantity' => 1, 'unit_price' => 3.6, 'warehouse_id' => $this->warehouse->id],
                 ['product_id' => $this->hose->id, 'product_unit_id' => $gram->id, 'quantity' => 250, 'unit_price' => 0.0036, 'warehouse_id' => $this->warehouse->id],
             ],
+            'paid_amount' => 4.5,
         ])->assertCreated();
 
         expect((int) $this->hose->refresh()->stock_quantity)->toBe(3000 - 1000 - 250);

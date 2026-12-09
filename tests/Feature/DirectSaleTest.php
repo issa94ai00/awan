@@ -79,6 +79,7 @@ it('takes the goods from the warehouse the line names, not the lowest id', funct
         'items' => [
             ['product_id' => $product->id, 'quantity' => 5, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 500,
     ])->assertCreated();
 
     expect(onHand($product, $branch))->toBe(15)
@@ -95,6 +96,7 @@ it('refuses a sale the named warehouse cannot cover, and writes nothing', functi
         'items' => [
             ['product_id' => $product->id, 'quantity' => 10, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 1000,
     ])->assertStatus(422);
 
     $response->assertJsonPath('data.shortages.0.required', 10)
@@ -115,6 +117,7 @@ it('never drives a shelf negative', function () {
         'items' => [
             ['product_id' => $product->id, 'quantity' => 5, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 500,
     ])->assertStatus(422);
 
     expect(onHand($product, $branch))->toBeGreaterThanOrEqual(0)->toBe(2);
@@ -130,6 +133,7 @@ it('pools two lines of the same product before deciding it fits', function () {
             ['product_id' => $product->id, 'quantity' => 4, 'unit_price' => 100, 'warehouse_id' => $branch->id],
             ['product_id' => $product->id, 'quantity' => 4, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 800,
     ])
         ->assertStatus(422)
         ->assertJsonPath('data.shortages.0.required', 8)
@@ -144,6 +148,7 @@ it('posts cost of sales so the margin is not overstated', function () {
         'items' => [
             ['product_id' => $product->id, 'quantity' => 5, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 500,
     ])->assertCreated();
 
     $invoice = Invoice::latest('id')->first();
@@ -175,6 +180,7 @@ it('draws the cost from the warehouse the goods actually left', function () {
             ['product_id' => $product->id, 'quantity' => 2, 'unit_price' => 100, 'warehouse_id' => $a->id],
             ['product_id' => $product->id, 'quantity' => 3, 'unit_price' => 100, 'warehouse_id' => $b->id],
         ],
+        'paid_amount' => 500,
     ])->assertCreated();
 
     expect(onHand($product, $a))->toBe(8)
@@ -204,6 +210,7 @@ it('credits the sale to a rep when one is named', function () {
         'items' => [
             ['product_id' => $product->id, 'quantity' => 1, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 100,
     ])->assertCreated();
 
     expect((int) Invoice::latest('id')->first()->assigned_employee_id)->toBe($employee->id);
@@ -233,6 +240,7 @@ it('credits a rep\'s own sale to the rep, whoever the request names', function (
         'items' => [
             ['product_id' => $product->id, 'quantity' => 1, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 100,
     ])->assertCreated();
 
     expect((int) Invoice::latest('id')->first()->assigned_employee_id)->toBe($rep->id);
@@ -246,6 +254,7 @@ it('sells without a rep, because a counter sale has none', function () {
         'items' => [
             ['product_id' => $product->id, 'quantity' => 1, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 100,
     ])->assertCreated();
 
     expect(Invoice::latest('id')->first()->assigned_employee_id)->toBeNull();
@@ -278,6 +287,7 @@ it('returns the goods to the warehouse they left when the sale is cancelled', fu
         'items' => [
             ['product_id' => $product->id, 'quantity' => 5, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 500,
     ])->assertCreated();
 
     expect(onHand($product, $branch))->toBe(15);
@@ -299,6 +309,7 @@ it('reverses the cost entry when the sale is cancelled', function () {
         'items' => [
             ['product_id' => $product->id, 'quantity' => 5, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 500,
     ])->assertCreated();
 
     $invoice = Invoice::latest('id')->first();
@@ -323,6 +334,7 @@ it('does not return the goods twice when cancelled twice', function () {
         'items' => [
             ['product_id' => $product->id, 'quantity' => 5, 'unit_price' => 100, 'warehouse_id' => $branch->id],
         ],
+        'paid_amount' => 500,
     ])->assertCreated();
 
     $invoice = Invoice::latest('id')->first();

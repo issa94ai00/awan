@@ -650,50 +650,6 @@ class LedgerPostingService
     }
 
     /**
-     * Cost of the goods that left the warehouse against a sale.
-     *
-     * Invoicing alone only ever recorded the revenue side, so gross profit read
-     * as the full sale price and the inventory asset never came down as stock
-     * shipped. This is the matching half: it is posted at the same moment the
-     * stock movement is written, so the ledger and the warehouse agree on when
-     * the goods stopped being ours.
-     *
-     *   Dr  Cost of goods sold   cost
-     *       Cr  Inventory              cost
-     *
-     * @param  string  $key  posting key of the shipping event, e.g. "so_cogs:12"
-     */
-    public function postCostOfGoodsSold(
-        string $key,
-        float $cost,
-        string $label,
-        $reference = null,
-        ?string $date = null,
-        ?string $currency = null,
-    ): ?JournalEntryHeader {
-        $cost = $this->money($cost);
-
-        // Products with no cost price yield a zero entry. Writing it would add
-        // noise to the ledger without changing a single balance.
-        if ($cost <= 0) {
-            return null;
-        }
-
-        return $this->post(
-            key: $key,
-            date: $date ?? now()->toDateString(),
-            description: 'تكلفة البضاعة المباعة - ' . $label,
-            lines: [
-                ['role' => 'cogs', 'debit' => $cost, 'description' => 'تكلفة مبيعات - ' . $label],
-                ['role' => 'inventory', 'credit' => $cost, 'description' => 'إخراج مخزون - ' . $label],
-            ],
-            reference: $reference,
-            module: 'sales',
-            currency: $currency,
-        );
-    }
-
-    /**
      * Cost of goods sold, split by the warehouse each unit actually came from.
      *
      * A sale filled from two places — part of it the seller's own stock, the

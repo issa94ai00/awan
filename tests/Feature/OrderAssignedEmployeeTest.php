@@ -101,10 +101,26 @@ test('an explicit employee wins over the signed-in user', function () {
     $rep = ($this->makeEmployee)('rep@example.com', $this->warehouse);
     $this->customer->assignEmployee($mine->id);
 
-    // The back office files an order on behalf of the rep who took it.
+    // The back office (a manager) files an order on behalf of the rep who took it.
+    $manager = \App\Models\Role::firstOrCreate(['name' => 'manager'], ['display_name' => 'manager', 'guard_name' => 'web']);
+    $this->user->roles()->syncWithoutDetaching([$manager->id]);
+    $this->user->unsetRelation('roles');
+
     ($this->post)(['assigned_employee_id' => $rep->id])
         ->assertStatus(201)
         ->assertJsonPath('data.assigned_employee_id', $rep->id);
+});
+
+test('staff who are themselves on the sales team cannot file an order under someone else', function () {
+    // Since sales staff were scoped to their own sales, anyone with an employee
+    // record (and no manager role) is: naming another rep is ignored.
+    $mine = ($this->makeEmployee)('mine@example.com', $this->other, $this->user);
+    $rep = ($this->makeEmployee)('rep@example.com', $this->warehouse);
+    $this->customer->assignEmployee($mine->id);
+
+    ($this->post)(['assigned_employee_id' => $rep->id])
+        ->assertStatus(201)
+        ->assertJsonPath('data.assigned_employee_id', $mine->id);
 });
 
 test('an unknown employee is refused rather than silently dropped', function () {

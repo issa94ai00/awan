@@ -767,7 +767,7 @@ class SalesOrderWorkflowService
      */
     public function stockShortages(SalesOrder $order): array
     {
-        $order->loadMissing('items.product', 'items.variant');
+        $order->loadMissing('items.product.variants', 'items.variant');
 
         $candidates = $this->sourceCandidates($order);
         $pool = [];
@@ -801,12 +801,18 @@ class SalesOrderWorkflowService
             }
 
             $product = $item->product;
-            $variant = $item->variant;
+            // A line sold before sizes were tracked may still name its size;
+            // read it back the way the purchase draft does.
+            $variant = $item->variant ?: ($product ? $this->variantNamedBy($product, $item->description) : null);
+            $hasSizes = (bool) $product?->variants->isNotEmpty();
+            $needsVariant = $hasSizes && ! $variant;
 
             $shortages[] = [
                 'product_id' => $productId,
                 // The size too, so the purchase line buys the one that was sold.
                 'product_variant_id' => $variant?->id,
+                'needs_variant' => $needsVariant,
+                'sold_as' => $needsVariant ? $this->sizeSuffixOf($product, $item->description) : null,
                 // A variant line's stored name says which size; the product's does not.
                 'name' => ($variant ? $item->description : null)
                     ?: ($product?->name_ar ?: ($product?->name_en ?: ('#'.$productId))),
@@ -822,7 +828,7 @@ class SalesOrderWorkflowService
                     : $this->lastPurchasePrice($productId, null),
                 'sale_price' => round((float) $item->unit_price / $item->stockFactor(), 5),
                 // Enough for the purchase screen's picker to label the line.
-                'product' => $product?->only(['id', 'name_ar', 'name_en', 'sku', 'price', 'cost_price']),
+                'product' => $product ? $product->only(['id', 'name_ar', 'name_en', 'sku', 'price', 'cost_price']) + ['has_variants' => $hasSizes] : null,
                 'variant' => $variant?->only(['id', 'sku', 'size', 'color', 'price', 'cost_price']),
             ];
         }
@@ -972,7 +978,7 @@ class SalesOrderWorkflowService
      * null: a name naming no size, a size the product no longer has, or two
      * sizes at once leaves the choice to the buyer.
      */
-    private function variantNamedBy(Product $product, ?string $name): ?ProductVariant
+    public function variantNamedBy(Product $product, ?string $name): ?ProductVariant
     {
         $suffix = $this->sizeSuffixOf($product, $name);
         if ($suffix === null || $product->variants->isEmpty()) {
@@ -995,6 +1001,48 @@ class SalesOrderWorkflowService
         });
 
         return $matches->count() === 1 ? $matches->first() : null;
+    }
+
+    /**
+     * Gives invoice lines that lost their size back the name their order line
+     * had, in memory only, for display.
+     *
+     * Orders converted from quotes carried the size in the line description
+     * but no variant, and the invoice then stored the bare product name, so
+     * its print could not tell "elbow - 32 mm" from "elbow - 63 mm" while the
+     * order's print could. Lines are matched on product, quantity and price;
+     * anything ambiguous is left as it is.
+     */
+    public function nameLinesFromOrder(\App\Models\Invoice $invoice): void
+    {
+        if (! $invoice->sales_order_id || ! $invoice->relationLoaded('items')) {
+            return;
+        }
+
+        $loose = $invoice->items->filter(fn ($line) => ! $line->product_variant_id
+            && $line->product
+            && $this->sizeSuffixOf($line->product, $line->product_name) === null);
+        if ($loose->isEmpty()) {
+            return;
+        }
+
+        $orderLines = SalesOrderItem::where('sales_order_id', $invoice->sales_order_id)
+            ->whereIn('product_id', $loose->pluck('product_id')->unique())
+            ->get(['product_id', 'description', 'quantity', 'unit_price']);
+
+        foreach ($loose as $line) {
+            $names = $orderLines
+                ->filter(fn ($o) => (int) $o->product_id === (int) $line->product_id
+                    && (float) $o->quantity === (float) $line->quantity
+                    && abs((float) $o->unit_price - (float) $line->unit_price) < 0.00001
+                    && $this->sizeSuffixOf($line->product, $o->description) !== null)
+                ->pluck('description')
+                ->unique();
+
+            if ($names->count() === 1) {
+                $line->product_name = $names->first();
+            }
+        }
     }
 
     /** What follows the product's name in a stored line name — the size it was sold as — or null. */
@@ -1841,7 +1889,9 @@ class SalesOrderWorkflowService
                 'product_variant_id' => $item->product_variant_id,
                 // A variant line is named for its variant ("floor drain - 4\""),
                 // which the order line already carries.
-                'product_name' => ($item->product_variant_id ? $item->description : null)
+                // A line without a variant whose description is the product's
+                // name plus a size ("elbow - 32 mm") keeps that size too.
+                'product_name' => ($item->product_variant_id || ($item->product && $this->sizeSuffixOf($item->product, $item->description) !== null) ? $item->description : null)
                     ?? $item->product->name_ar ?? $item->product->name_en ?? $item->product->name ?? ('#'.$item->product_id),
                 'quantity' => $item->quantity,
                 'unit_price' => $item->unit_price,

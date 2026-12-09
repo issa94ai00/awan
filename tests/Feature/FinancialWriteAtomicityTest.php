@@ -82,6 +82,7 @@ it('writes an invoice and its lines together', function () {
             ['product_id' => $a->id, 'quantity' => 2, 'unit_price' => 100],
             ['product_id' => $b->id, 'quantity' => 1, 'unit_price' => 250],
         ],
+        'paid_amount' => 450,
     ])->assertCreated();
 
     $invoice = Invoice::latest('id')->first();

@@ -72,7 +72,7 @@ class FieldInventoryController extends Controller
         };
 
         $query = $filtered(WarehouseInventory::query()
-            ->with('product:id,sku,name_ar,name_en,price,cost_price,barcode')
+            ->with('product:id,sku,name_ar,name_en,price,cost_price,barcode,image_main')
             ->selectRaw('*')
             ->withAvailable());
 
@@ -108,7 +108,7 @@ class FieldInventoryController extends Controller
         $supplyId = $scope->supplyWarehouseId();
 
         $rows = WarehouseInventory::query()
-            ->with(['product:id,sku,name_ar,name_en,price,cost_price', 'warehouse:id,name,code,location_type'])
+            ->with(['product:id,sku,name_ar,name_en,price,cost_price,image_main,barcode', 'warehouse:id,name,code,location_type'])
             ->where('product_id', $productId)
             ->whereIn('warehouse_id', $scope->visibleWarehouseIds())
             ->get();
@@ -307,6 +307,7 @@ class FieldInventoryController extends Controller
             'sku' => $row->product?->sku,
             'barcode' => $row->product?->barcode,
             'name' => $row->product?->name_ar ?? $row->product?->name_en,
+            'product_image' => $row->product?->image_main ? image_url($row->product->image_main) : null,
             'price' => (float) ($row->product?->price ?? 0),
             'cost_price' => $row->product?->cost_price === null ? null : (float) $row->product->cost_price,
             'quantity' => (int) $row->quantity,

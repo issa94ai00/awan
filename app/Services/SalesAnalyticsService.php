@@ -4,10 +4,6 @@ namespace App\Services;
 
 use App\Models\SalesOrder;
 use App\Models\Customer;
-use App\Models\OrderChannel;
-use App\Models\AnalyticsMetric;
-use App\Models\AnalyticsDataPoint;
-use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 class SalesAnalyticsService
@@ -201,49 +197,6 @@ class SalesAnalyticsService
             'forecast' => $forecast,
             'confidence' => 'medium',
         ];
-    }
-
-    /**
-     * Record sales metrics
-     */
-    public function recordMetrics($date = null): void
-    {
-        $date = $date ?? now()->toDateString();
-        $summary = $this->getSalesSummary(
-            $date,
-            $date
-        );
-
-        // Revenue metric
-        $this->recordMetric('total_revenue', $summary['total_revenue'], $date);
-
-        // Orders metric
-        $this->recordMetric('total_orders', $summary['total_orders'], $date);
-
-        // Average order value
-        $this->recordMetric('avg_order_value', $summary['average_order_value'], $date);
-    }
-
-    /**
-     * Record a single metric
-     */
-    protected function recordMetric($key, $value, $date): void
-    {
-        $metric = AnalyticsMetric::where('metric_key', $key)->first();
-        
-        if (!$metric) {
-            return;
-        }
-
-        AnalyticsDataPoint::updateOrCreate(
-            [
-                'metric_id' => $metric->id,
-                'recorded_date' => $date,
-            ],
-            [
-                'value' => $value,
-            ]
-        );
     }
 
     /**

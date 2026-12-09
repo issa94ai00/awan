@@ -36,109 +36,6 @@ class AuditService
         ]);
     }
 
-
-    /**
-     * Log create action
-     */
-    public function logCreate($entity, $description = null, $module = null, $userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_CREATE,
-            get_class($entity),
-            $entity->id,
-            $description ?? "Created {$this->getEntityName($entity)}",
-            null,
-            $entity->toArray(),
-            $module,
-            $userId
-        );
-    }
-
-    /**
-     * Log update action
-     */
-    public function logUpdate($entity, array $oldValues, array $newValues, $description = null, $module = null, $userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_UPDATE,
-            get_class($entity),
-            $entity->id,
-            $description ?? "Updated {$this->getEntityName($entity)}",
-            $oldValues,
-            $newValues,
-            $module,
-            $userId
-        );
-    }
-
-    /**
-     * Log delete action
-     */
-    public function logDelete($entityType, $entityId, $oldValues = null, $description = null, $module = null, $userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_DELETE,
-            $entityType,
-            $entityId,
-            $description ?? "Deleted entity",
-            $oldValues,
-            null,
-            $module,
-            $userId
-        );
-    }
-
-    /**
-     * Log view action
-     */
-    public function logView($entity, $description = null, $module = null, $userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_VIEW,
-            get_class($entity),
-            $entity->id,
-            $description ?? "Viewed {$this->getEntityName($entity)}",
-            null,
-            null,
-            $module,
-            $userId
-        );
-    }
-
-    /**
-     * Log login action
-     */
-    public function logLogin($userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_LOGIN,
-            null,
-            null,
-            'User logged in',
-            null,
-            null,
-            AuditLog::MODULE_USERS,
-            $userId
-        );
-    }
-
-    /**
-     * Log logout action
-     */
-    public function logLogout($userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_LOGOUT,
-            null,
-            null,
-            'User logged out',
-            null,
-            null,
-            AuditLog::MODULE_USERS,
-            $userId
-        );
-    }
-
     /**
      * Log failed login attempt
      */
@@ -191,92 +88,6 @@ class AuditService
             null,
             AuditLog::MODULE_SECURITY,
             $userId ?? auth()->id()
-        );
-    }
-
-
-    /**
-     * Log export action
-     */
-    public function logExport($module, $description = null, $userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_EXPORT,
-            null,
-            null,
-            $description ?? "Exported data from {$module}",
-            null,
-            null,
-            $module,
-            $userId
-        );
-    }
-
-    /**
-     * Log import action
-     */
-    public function logImport($module, $description = null, $userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_IMPORT,
-            null,
-            null,
-            $description ?? "Imported data to {$module}",
-            null,
-            null,
-            $module,
-            $userId
-        );
-    }
-
-    /**
-     * Log approve action
-     */
-    public function logApprove($entity, $description = null, $module = null, $userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_APPROVE,
-            get_class($entity),
-            $entity->id,
-            $description ?? "Approved {$this->getEntityName($entity)}",
-            null,
-            null,
-            $module,
-            $userId
-        );
-    }
-
-    /**
-     * Log reject action
-     */
-    public function logReject($entity, $description = null, $module = null, $userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_REJECT,
-            get_class($entity),
-            $entity->id,
-            $description ?? "Rejected {$this->getEntityName($entity)}",
-            null,
-            null,
-            $module,
-            $userId
-        );
-    }
-
-    /**
-     * Log cancel action
-     */
-    public function logCancel($entity, $description = null, $module = null, $userId = null): AuditLog
-    {
-        return $this->log(
-            AuditLog::ACTION_CANCEL,
-            get_class($entity),
-            $entity->id,
-            $description ?? "Cancelled {$this->getEntityName($entity)}",
-            null,
-            null,
-            $module,
-            $userId
         );
     }
 
@@ -334,18 +145,6 @@ class AuditService
     public function getTodayLogs($limit = 100)
     {
         return AuditLog::today()
-            ->with('user')
-            ->latest()
-            ->limit($limit)
-            ->get();
-    }
-
-    /**
-     * Get audit logs by action
-     */
-    public function getLogsByAction($action, $limit = 50)
-    {
-        return AuditLog::byAction($action)
             ->with('user')
             ->latest()
             ->limit($limit)
@@ -424,26 +223,6 @@ class AuditService
     }
 
     /**
-     * Get entity name for description
-     */
-    protected function getEntityName($entity): string
-    {
-        if (method_exists($entity, 'name')) {
-            return $entity->name;
-        }
-
-        if (method_exists($entity, 'title')) {
-            return $entity->title;
-        }
-
-        if (method_exists($entity, 'order_number')) {
-            return $entity->order_number;
-        }
-
-        return class_basename($entity) . ' #' . $entity->id;
-    }
-
-    /**
      * Get activity timeline for entity
      */
     public function getActivityTimeline($entityType, $entityId): array
@@ -484,5 +263,4 @@ class AuditService
             'most_active_module' => $moduleCounts->sortDesc()->keys()->first() ?? 'none',
         ];
     }
-
 }

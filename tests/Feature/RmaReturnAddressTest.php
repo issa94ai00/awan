@@ -6,6 +6,7 @@ use App\Models\InvoiceItem;
 use App\Models\Product;
 use App\Models\RmaRequest;
 use App\Models\User;
+use App\Models\Warehouse;
 
 /**
  * The collection address on a return request, which is optional in the way the
@@ -59,9 +60,14 @@ function returnableInvoice(): array
 
 function rmaPayload(Customer $customer, Invoice $invoice, InvoiceItem $item, mixed $address): array
 {
+    // A return names the warehouse the goods go back to (required since the
+    // order-revisions change); the address rules under test are independent of it.
+    $warehouse = Warehouse::first() ?? Warehouse::create(['name' => 'مستودع المرتجعات', 'code' => 'WH-RMA', 'is_active' => true]);
+
     return [
         'customer_id' => $customer->id,
         'invoice_id' => $invoice->id,
+        'warehouse_id' => $warehouse->id,
         'reason' => 'defective',
         'type' => 'refund',
         'return_address' => $address,

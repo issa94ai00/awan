@@ -2,12 +2,9 @@
 
 namespace App\Services;
 
-use App\Models\Product;
 use App\Models\WarehouseInventory;
 use App\Models\StockMovement;
 use App\Models\ReorderAlert;
-use App\Models\AnalyticsMetric;
-use App\Models\AnalyticsDataPoint;
 use Illuminate\Support\Collection;
 
 class InventoryAnalyticsService
@@ -232,47 +229,6 @@ class InventoryAnalyticsService
             'c_items' => $abcClassification->where('category', 'C')->count(),
             'details' => $abcClassification->values()->toArray(),
         ];
-    }
-
-    /**
-     * Record inventory metrics
-     */
-    public function recordMetrics($warehouseId = null, $date = null): void
-    {
-        $date = $date ?? now()->toDateString();
-        $summary = $this->getInventorySummary($warehouseId);
-
-        // Total stock metric
-        $this->recordMetric('total_stock', $summary['total_stock'], $date, $warehouseId);
-
-        // Total value metric
-        $this->recordMetric('inventory_value', $summary['total_value'], $date, $warehouseId);
-
-        // Low stock items metric
-        $this->recordMetric('low_stock_items', $summary['low_stock_items'], $date, $warehouseId);
-    }
-
-    /**
-     * Record a single metric
-     */
-    protected function recordMetric($key, $value, $date, $warehouseId = null): void
-    {
-        $metric = AnalyticsMetric::where('metric_key', $key)->first();
-        
-        if (!$metric) {
-            return;
-        }
-
-        AnalyticsDataPoint::updateOrCreate(
-            [
-                'metric_id' => $metric->id,
-                'warehouse_id' => $warehouseId,
-                'recorded_date' => $date,
-            ],
-            [
-                'value' => $value,
-            ]
-        );
     }
 
     /**

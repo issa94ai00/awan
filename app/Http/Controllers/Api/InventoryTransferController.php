@@ -204,6 +204,23 @@ class InventoryTransferController extends Controller
      * set aside for the requester to collect (pickup). Shipping is the default,
      * which is what this endpoint always did.
      */
+    /** Tells the user what the ledger did, or that it did not. */
+    private function accountingNote(?array $acc): string
+    {
+        if ($acc === null) {
+            return '';
+        }
+        if (!$acc['posted']) {
+            return ' — تنبيه: لم يتم الترحيل المحاسبي، يرجى مراجعة المحاسب';
+        }
+        if ($acc['entries'] === []) {
+            return ' — لم يُرحَّل قيد محاسبي (قيمة التكلفة صفر)';
+        }
+
+        return ' — تم الترحيل المحاسبي: قيد ' . implode('، ', $acc['entries'])
+            . ' بقيمة ' . number_format($acc['amount'], 2);
+    }
+
     public function ship(Request $request, $id)
     {
         $transfer = InventoryTransfer::with('items.product')->findOrFail($id);
@@ -226,12 +243,15 @@ class InventoryTransferController extends Controller
             ], 422);
         }
 
+        $message = $effects['method'] === InventoryTransfer::METHOD_DELIVERY
+            ? 'تم شحن الطلب بنجاح'
+            : 'الطلب جاهز للاستلام من المستودع المصدر';
+
         return response()->json([
             'success' => true,
-            'message' => $effects['method'] === InventoryTransfer::METHOD_DELIVERY
-                ? 'تم شحن الطلب بنجاح'
-                : 'الطلب جاهز للاستلام من المستودع المصدر',
+            'message' => $message . $this->accountingNote($effects['accounting'] ?? null),
             'data' => $transfer->refresh()->load('items'),
+            'accounting' => $effects['accounting'] ?? null,
         ]);
     }
 
@@ -271,9 +291,11 @@ class InventoryTransferController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => $effects['discrepancies'] === []
+            'message' => ($effects['discrepancies'] === []
                 ? 'تم استلام الطلب بنجاح'
-                : 'تم الاستلام مع فروقات في ' . count($effects['discrepancies']) . ' صنف',
+                : 'تم الاستلام مع فروقات في ' . count($effects['discrepancies']) . ' صنف')
+                . $this->accountingNote($effects['accounting'] ?? null),
+            'accounting' => $effects['accounting'] ?? null,
             'data' => $transfer->refresh()->load('items'),
             'effects' => $effects,
         ]);

@@ -96,7 +96,7 @@ class ReplenishmentWorkflowService
         });
 
         if ($method === InventoryTransfer::METHOD_DELIVERY) {
-            $this->postToLedger($transfer->refresh()->load('items'), shipment: true, receipt: false);
+            $effects['accounting'] = $this->postToLedger($transfer->refresh()->load('items'), shipment: true, receipt: false);
         }
 
         return $effects;
@@ -232,7 +232,7 @@ class ReplenishmentWorkflowService
         // A pickup moves nothing until now, so both legs post here; a delivery
         // already posted its shipment when it left.
         $transfer->refresh()->load('items');
-        $this->postToLedger($transfer, shipment: $transfer->isPickup(), receipt: true);
+        $effects['accounting'] = $this->postToLedger($transfer, shipment: $transfer->isPickup(), receipt: true);
 
         return $effects;
     }
@@ -253,24 +253,37 @@ class ReplenishmentWorkflowService
      * is reported rather than thrown — the goods have already moved, and
      * undoing that over a ledger problem would be worse.
      */
-    private function postToLedger(InventoryTransfer $transfer, bool $shipment, bool $receipt): void
+    private function postToLedger(InventoryTransfer $transfer, bool $shipment, bool $receipt): array
     {
         $ledger = app(LedgerPostingService::class);
         $label = (string) $transfer->transfer_number;
+        $result = ['posted' => true, 'entries' => [], 'amount' => 0.0, 'error' => null];
 
         try {
             if ($shipment) {
                 $cost = $transfer->items->sum(fn ($item) => (int) $item->quantity_shipped * $this->shippedUnitCost($transfer, $item));
-                $ledger->postTransferShipment('transfer_ship:'.$transfer->id, (int) $transfer->from_warehouse_id, $cost, $label, $transfer);
+                $entry = $ledger->postTransferShipment('transfer_ship:'.$transfer->id, (int) $transfer->from_warehouse_id, $cost, $label, $transfer);
+                $result['amount'] = max($result['amount'], (float) $cost);
+                if ($entry) {
+                    $result['entries'][] = $entry->entry_number;
+                }
             }
 
             if ($receipt) {
                 $cost = $transfer->items->sum(fn ($item) => (int) $item->quantity_received * $this->shippedUnitCost($transfer, $item));
-                $ledger->postTransferReceipt('transfer_receive:'.$transfer->id, (int) $transfer->to_warehouse_id, $cost, $label, $transfer);
+                $entry = $ledger->postTransferReceipt('transfer_receive:'.$transfer->id, (int) $transfer->to_warehouse_id, $cost, $label, $transfer);
+                $result['amount'] = max($result['amount'], (float) $cost);
+                if ($entry) {
+                    $result['entries'][] = $entry->entry_number;
+                }
             }
         } catch (\Throwable $e) {
             report($e);
+            $result['posted'] = false;
+            $result['error'] = $e->getMessage();
         }
+
+        return $result;
     }
 
     /**

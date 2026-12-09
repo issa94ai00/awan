@@ -2,9 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\Product;
 use App\Models\ProductBatch;
-use App\Models\ProductSerialNumber;
 use App\Models\WarehouseInventory;
 use Illuminate\Support\Collection;
 

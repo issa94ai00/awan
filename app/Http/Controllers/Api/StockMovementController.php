@@ -169,9 +169,20 @@ class StockMovementController extends Controller
             ], 422);
         }
 
+        $entries = ($out && $in)
+            ? \App\Models\JournalEntryHeader::whereIn('posting_key', [
+                'stock_transfer_ship:'.$out->id,
+                'stock_transfer_receive:'.$out->id,
+            ])->pluck('entry_number')->all()
+            : [];
+        $note = $entries
+            ? ' — تم الترحيل المحاسبي: قيد ' . implode('، ', $entries)
+            : ' — تنبيه: لم يتم الترحيل المحاسبي، يرجى مراجعة المحاسب';
+
         return response()->json([
             'success' => true,
-            'message' => 'تم نقل الكمية بين المستودعين بنجاح',
+            'message' => 'تم نقل الكمية بين المستودعين بنجاح' . $note,
+            'accounting' => ['posted' => (bool) $entries, 'entries' => $entries],
             'data' => [
                 'out' => $out?->load(['product', 'warehouse']),
                 'in' => $in?->load(['product', 'warehouse']),
