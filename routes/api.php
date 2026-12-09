@@ -249,8 +249,8 @@ Route::prefix('v1')->middleware('web')->group(function () {
     Route::get('/purchase-requests/orders', [PurchaseRequestController::class, 'orders'])->middleware('throttle:20,1')->name('api.purchase-requests.orders');
 
     // Customer Auth (public)
-    Route::post('/customer/auth/register', [CustomerAuthController::class, 'register'])->name('api.customer.auth.register');
-    Route::post('/customer/auth/login', [CustomerAuthController::class, 'login'])->name('api.customer.auth.login');
+    Route::post('/customer/auth/register', [CustomerAuthController::class, 'register'])->middleware('throttle:login')->name('api.customer.auth.register');
+    Route::post('/customer/auth/login', [CustomerAuthController::class, 'login'])->middleware('throttle:login')->name('api.customer.auth.login');
     Route::post('/customer/auth/logout', [CustomerAuthController::class, 'logout'])->name('api.customer.auth.logout');
     Route::get('/customer/auth/user', [CustomerAuthController::class, 'user'])->name('api.customer.auth.user');
 
@@ -265,15 +265,15 @@ Route::prefix('v1')->middleware('web')->group(function () {
     Route::post('/order-allocations/suggest', [OrderAllocationController::class, 'suggest'])->name('api.order-allocations.suggest');
     
     // Authentication
-    Route::post('/auth/register', [AuthController::class, 'register'])->name('api.auth.register');
-    Route::post('/auth/login', [AuthController::class, 'login'])->name('api.auth.login');
+    Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:login')->name('api.auth.register');
+    Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('api.auth.login');
     Route::post('/auth/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum')->name('api.auth.logout');
     Route::get('/auth/user', [AuthController::class, 'user'])->middleware('auth:sanctum')->name('api.auth.user');
     Route::put('/auth/profile', [AuthController::class, 'updateProfile'])->middleware('auth:sanctum')->name('api.auth.profile');
-    Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->middleware('auth:sanctum')->name('api.auth.change-password');
+    Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->middleware(['auth:sanctum', 'throttle:sensitive'])->name('api.auth.change-password');
     Route::get('/auth/sessions', [AuthController::class, 'sessions'])->middleware('auth:sanctum')->name('api.auth.sessions');
     Route::post('/auth/2fa/setup', [\App\Http\Controllers\Api\TwoFactorController::class, 'setup'])->middleware('auth:sanctum')->name('api.auth.2fa.setup');
-    Route::post('/auth/2fa/confirm', [\App\Http\Controllers\Api\TwoFactorController::class, 'confirm'])->middleware('auth:sanctum')->name('api.auth.2fa.confirm');
+    Route::post('/auth/2fa/confirm', [\App\Http\Controllers\Api\TwoFactorController::class, 'confirm'])->middleware(['auth:sanctum', 'throttle:sensitive'])->name('api.auth.2fa.confirm');
     Route::delete('/auth/2fa', [\App\Http\Controllers\Api\TwoFactorController::class, 'disable'])->middleware('auth:sanctum')->name('api.auth.2fa.disable');
     Route::delete('/auth/sessions', [AuthController::class, 'revokeOtherSessions'])->middleware('auth:sanctum')->name('api.auth.sessions.revoke-others');
     Route::delete('/auth/sessions/{id}', [AuthController::class, 'revokeSession'])->whereNumber('id')->middleware('auth:sanctum')->name('api.auth.sessions.revoke');
@@ -312,7 +312,7 @@ Route::prefix('v1')->middleware('web')->group(function () {
          * confirmation from a phone reserves stock, raises the invoice and posts
          * the ledger entries exactly as one from the back office does.
          */
-        Route::prefix('field')->middleware('field_gate')->group(function () {
+        Route::prefix('field')->middleware(['field_gate', 'throttle:field'])->group(function () {
             require __DIR__.'/field.php';
 
             Route::get('/me', [FieldSessionController::class, 'me'])->name('api.field.me');

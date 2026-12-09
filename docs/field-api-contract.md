@@ -11,6 +11,7 @@ Generated from the live routes and controller validation rules by `php artisan f
 - Envelope: `{ success: bool, message?: string, data: ... }`. Validation failures are **422** with `errors`. Missing permission is **403**.
 - Order refusals (422) carry `data.reason`: `insufficient_stock`, `supply_confirmation_required` (answer by resending with `supply_from_main: true`, same `Idempotency-Key`), `variant_required`, `variant_mismatch`. Only 2xx responses are stored under a key, so a corrected retry with the same key runs again.
 - `GET /field/me` returns `data.settings.require_variant`. When true (admin setting `field_require_variant`), every order and preview line for a product that has variants must send `product_variant_id`.
+- Rate limits: `POST /auth/login` is limited per account and address (a 429 carries `code: rate_limited`, `retry_after` seconds and a `Retry-After` header); every `/field/*` route is limited per signed-in user (240 per minute, sized for an offline-queue replay). On 429 wait `retry_after` and resend the same operation with the same `Idempotency-Key` — a 429 is never stored.
 - Permission names below are Spatie permissions; admins bypass them.
 
 ## Endpoints

@@ -28,6 +28,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \App\Support\RateLimits::register();
+
         Mail::extend('brevo', fn (array $config) => (new BrevoTransportFactory)->create(
             new Dsn('brevo+api', 'default', $config['key'] ?? null)
         ));
