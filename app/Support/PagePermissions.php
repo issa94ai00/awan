@@ -138,6 +138,7 @@ final class PagePermissions
         'audit.view' => ['نظرة عامة على سجل التدقيق', 'audit', 'audit_logs', '/admin/audit'],
         'audit.entity_logs.view' => ['صفحة سجلات الكيانات', 'audit', 'audit_logs', '/admin/audit/entity-logs'],
         'audit.statistics.view' => ['صفحة إحصائيات التدقيق', 'audit', 'audit_logs', '/admin/audit/statistics'],
+        'audit.system_health.view' => ['صفحة صحة النظام', 'audit', 'audit_logs', '/admin/system-health'],
 
         // Stand-alone pages
         'pos.view' => ['صفحة نقطة البيع', 'pos', 'pos', '/admin/pos'],
