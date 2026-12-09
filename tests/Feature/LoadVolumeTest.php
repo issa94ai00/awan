@@ -144,7 +144,7 @@ test('key lists, reports and KPIs stay inside the time budget at volume', functi
     ] as $url) {
         [$response, $ms] = timedGet($this, $url);
         expect($response->status())->toBeLessThan(500, "$url returned ".$response->status());
-        fwrite(STDERR, sprintf("  load %-45s %5d ms (HTTP %d)\n", $url, $ms, $response->status()));
+        fwrite(STDERR, sprintf("  load %-45s %5d ms  %6d KB (HTTP %d)\n", $url, $ms, strlen($response->getContent()) / 1024, $response->status()));
         if ($ms > $budgetMs) {
             $slow[] = sprintf('%s took %d ms (budget %d)', $url, $ms, $budgetMs);
         }

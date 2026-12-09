@@ -1372,7 +1372,14 @@ class AccountingReportController extends Controller
             return 'current';
         }
 
-        $days = \Carbon\Carbon::parse($asOf)->diffInDays(\Carbon\Carbon::parse($dueDate), false);
+        // Whole calendar days, due date minus as-of date. Plain date arithmetic:
+        // this runs once per open document, and two Carbon parses each made the
+        // aging report the slowest endpoint at volume. Both are dates, so UTC
+        // midnights keep daylight-saving shifts out of the count.
+        static $asOfDays = [];
+        $asOfDays[$asOf] ??= intdiv((int) strtotime($asOf.' 00:00:00 UTC'), 86400);
+        $dueTs = strtotime(substr($dueDate, 0, 10).' 00:00:00 UTC');
+        $days = $dueTs === false ? 0 : intdiv($dueTs, 86400) - $asOfDays[$asOf];
 
         // A positive difference means the due date is still ahead.
         if ($days >= 0) {
