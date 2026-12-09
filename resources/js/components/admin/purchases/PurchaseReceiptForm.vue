@@ -1041,7 +1041,7 @@ const saveDraft = () => {
 };
 
 const saveDraftAndClose = async () => {
-    if (!hasDraftableData()) return ElMessage.warning(t('sinv_save_draft'));
+    if (!hasDraftableData()) return ElMessage.warning(t('rc_draft_empty'));
     clearTimeout(draftTimer);
     await saveDraft();
     ElMessage.success(t('sinv_draft_saved_success'));
