@@ -142,62 +142,23 @@ class InventoryAllocationService
 
         $costBasis = $inventory->cost_basis ?? WarehouseInventory::COST_BASIS_FIFO;
 
-        return match($costBasis) {
-            WarehouseInventory::COST_BASIS_FIFO => $this->allocateFIFO($productId, $quantity, $warehouseId, $variantId),
-            WarehouseInventory::COST_BASIS_FEFO => $this->allocateFEFO($productId, $quantity, $warehouseId, $variantId),
-            WarehouseInventory::COST_BASIS_LIFO => $this->allocateLIFO($productId, $quantity, $warehouseId, $variantId),
-            WarehouseInventory::COST_BASIS_WEIGHTED_AVERAGE => $this->allocateFIFO($productId, $quantity, $warehouseId, $variantId),
-            default => $this->allocateFIFO($productId, $quantity, $warehouseId, $variantId),
-        };
-    }
+        // One reservation, two books: the batch hold and the warehouse-level
+        // hold (`reserved_quantity`, which every availability figure reads) are
+        // written together or not at all, so the two systems cannot drift.
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($costBasis, $productId, $quantity, $warehouseId, $variantId) {
+            $allocations = match($costBasis) {
+                WarehouseInventory::COST_BASIS_FEFO => $this->allocateFEFO($productId, $quantity, $warehouseId, $variantId),
+                WarehouseInventory::COST_BASIS_LIFO => $this->allocateLIFO($productId, $quantity, $warehouseId, $variantId),
+                default => $this->allocateFIFO($productId, $quantity, $warehouseId, $variantId),
+            };
 
-    /**
-     * Allocate specific serial numbers
-     */
-    public function allocateSerialNumbers(array $serialNumbers, int $productId, int $warehouseId, ?int $variantId = null): Collection
-    {
-        $allocations = collect();
-
-        foreach ($serialNumbers as $serialNumber) {
-            $serial = ProductSerialNumber::bySerialNumber($serialNumber)
-                ->byProduct($productId)
-                ->byWarehouse($warehouseId)
-                ->inStock()
-                ->first();
-
-            if ($serial) {
-                $serial->reserve();
-                $allocations->push([
-                    'serial_id' => $serial->id,
-                    'serial_number' => $serial->serial_number,
-                    'batch_id' => $serial->batch_id,
-                ]);
-            }
-        }
-
-        return $allocations;
-    }
-
-    /**
-     * Release allocated inventory
-     */
-    public function releaseAllocation(array $allocations): void
-    {
-        foreach ($allocations as $allocation) {
-            if (isset($allocation['batch_id'])) {
-                $batch = ProductBatch::find($allocation['batch_id']);
-                if ($batch) {
-                    $batch->release($allocation['quantity']);
-                }
+            $held = (int) $allocations->sum('quantity');
+            if ($held > 0 && ! app(\App\Services\Inventory\InventoryService::class)->reserve($productId, $held, $warehouseId, $variantId)) {
+                throw new \RuntimeException('المخزون غير كافٍ للحجز في المستودع.');
             }
 
-            if (isset($allocation['serial_id'])) {
-                $serial = ProductSerialNumber::find($allocation['serial_id']);
-                if ($serial) {
-                    $serial->releaseReservation();
-                }
-            }
-        }
+            return $allocations;
+        });
     }
 
     /**

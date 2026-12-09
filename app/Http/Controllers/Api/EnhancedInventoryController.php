@@ -338,7 +338,11 @@ class EnhancedInventoryController extends Controller
         }
 
         // Allocate inventory
-        $allocations = $this->allocationService->allocate($productId, $quantity, $warehouseId, $variantId);
+        try {
+            $allocations = $this->allocationService->allocate($productId, $quantity, $warehouseId, $variantId);
+        } catch (\RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage(), 'data' => null], 422);
+        }
 
         return response()->json([
             'success' => true,

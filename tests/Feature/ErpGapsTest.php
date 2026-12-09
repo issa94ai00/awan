@@ -215,3 +215,21 @@ it('holds a rep-created customer for manager approval and audits the decision', 
     $this->assertDatabaseHas('audit_logs', ['action' => 'customer_approval_approved', 'entity_id' => $id]);
     $this->assertDatabaseHas('notifications', ['user_id' => $rep->id]);
 });
+
+it('writes the warehouse hold together with the batch hold when allocating', function () {
+    $w = gapWarehouse();
+    $product = Product::create(['name_ar' => 'صنف', 'sku' => 'A-1', 'price' => 10, 'cost_price' => 5]);
+    \App\Models\WarehouseInventory::create([
+        'warehouse_id' => $w->id, 'product_id' => $product->id, 'quantity' => 10, 'available_quantity' => 10,
+        'reserved_quantity' => 0, 'damaged_quantity' => 0, 'quarantined_quantity' => 0,
+    ]);
+    \App\Models\ProductBatch::create([
+        'product_id' => $product->id, 'warehouse_id' => $w->id, 'batch_number' => 'B1',
+        'quantity' => 10, 'unit_cost' => 5, 'status' => 'available', 'expiry_date' => now()->addYear()->toDateString(),
+    ]);
+
+    $allocations = app(\App\Services\InventoryAllocationService::class)->allocate($product->id, 4, $w->id);
+
+    expect($allocations->sum('quantity'))->toBe(4);
+    expect((int) \App\Models\WarehouseInventory::where('product_id', $product->id)->value('reserved_quantity'))->toBe(4);
+});
