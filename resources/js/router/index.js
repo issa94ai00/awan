@@ -226,6 +226,11 @@ const routes = [
                 component: () => import('@/views/admin/sales/Index.vue')
             },
             {
+                path: 'sales/field-visits',
+                name: 'admin.sales.field-visits',
+                component: () => import('@/views/admin/sales/FieldVisits.vue')
+            },
+            {
                 path: 'sales/invoices',
                 name: 'admin.sales.invoices',
                 component: () => import('@/views/admin/sales/Invoices.vue')

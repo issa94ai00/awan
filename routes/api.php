@@ -534,6 +534,9 @@ Route::prefix('v1')->middleware('web')->group(function () {
                 Route::put('/employee-commissions/{employeeCommission}/withdrawals/{trashedWithdrawal}/restore', [EmployeeCommissionWithdrawalController::class, 'restore'])->withTrashed()->name('api.admin.employee-commissions.withdrawals.restore');
             });
 
+            // Field visits across reps, for the office (battery at check-in, outcome, timing).
+            Route::get('/field/visits', [\App\Http\Controllers\Api\Field\FieldVisitController::class, 'adminIndex'])->middleware('permission:field.team.view')->name('api.admin.field.visits');
+
             // Sales Reports API
             Route::get('/reports/sales', [SalesReportController::class, 'salesReport'])->name('api.admin.reports.sales');
             Route::get('/reports/sales/summary', [SalesReportController::class, 'salesSummary'])->name('api.admin.reports.sales.summary');

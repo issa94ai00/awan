@@ -285,6 +285,7 @@ const menu = [
                     { labelKey: 'quotes', path: '/admin/sales/quotes' },
                     { labelKey: 'sales_orders', path: '/admin/sales/sales-orders' },
                     { labelKey: 'payments', path: '/admin/sales/payments' },
+                    { labelKey: 'field_visits', path: '/admin/sales/field-visits' },
                     // A rep's way to their clients' statements; accountants
                     // reach the same screen under accounting.
                     { labelKey: 'party_statement', path: '/admin/accounting/party-statement', customerStatements: true },

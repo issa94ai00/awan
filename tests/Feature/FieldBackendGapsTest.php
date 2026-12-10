@@ -132,3 +132,36 @@ it('ships a cashier role that can sell and collect but not approve', function ()
         ->and($role->hasPermissionTo('sales.create'))->toBeTrue()
         ->and($role->hasPermissionTo('field.approvals.manage'))->toBeFalse();
 });
+
+it('lists visits across reps for the office with distance and battery', function () {
+    [, $employee] = fbRep();
+    $visit = fbVisit($employee, [34.7000, 36.7000]);
+    $visit->update([
+        'status' => 'completed', 'check_in_at' => now()->subMinutes(30), 'check_out_at' => now(),
+        'check_in_lat' => 34.7010, 'check_in_lng' => 36.7000, 'battery_at_check_in' => 15, 'outcome' => 'ordered',
+    ]);
+    $admin = User::factory()->create(['is_admin' => true]);
+
+    $row = $this->actingAs($admin, 'sanctum')->getJson('/api/v1/admin/field/visits')->assertOk()->json('data.data.0');
+    expect($row['battery_at_check_in'])->toBe(15)
+        ->and($row['duration_minutes'])->toBe(30)
+        ->and($row['distance_at_check_in_m'])->toBeBetween(100, 125)
+        ->and($row['employee']['id'])->toBe($employee->id);
+
+    $this->actingAs($admin, 'sanctum')->getJson('/api/v1/admin/field/visits?low_battery=1')->assertOk()->assertJsonCount(1, 'data.data');
+    $this->actingAs($admin, 'sanctum')->getJson('/api/v1/admin/field/visits?status=skipped')->assertOk()->assertJsonCount(0, 'data.data');
+});
+
+it('keeps the office visit list away from reps without the team permission', function () {
+    [$rep] = fbRep();
+
+    $this->actingAs($rep, 'sanctum')->getJson('/api/v1/admin/field/visits')->assertStatus(403);
+});
+
+it('saves the arrival radius from the settings screen', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/v1/settings', ['settings' => ['field_arrival_radius_m' => 250, 'field_require_variant' => '1']])->assertOk();
+
+    expect((int) Setting::get('field_arrival_radius_m'))->toBe(250);
+});

@@ -54,6 +54,59 @@ class FieldVisitController extends Controller
         return response()->json(['success' => true, 'data' => $query->get()]);
     }
 
+    /**
+     * The office's view of visits: a date range across every rep (or one), with
+     * the arrival details a manager checks — time, distance from the customer's
+     * saved location, battery at check-in and outcome. Read-only and outside the
+     * field app gate, so the web dashboard needs no app-version header.
+     */
+    public function adminIndex(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'from' => 'nullable|date',
+            'to' => 'nullable|date|after_or_equal:from',
+            'employee_id' => 'nullable|integer|exists:employees,id',
+            'status' => 'nullable|in:'.implode(',', [FieldVisit::STATUS_PLANNED, FieldVisit::STATUS_IN_PROGRESS, FieldVisit::STATUS_COMPLETED, FieldVisit::STATUS_SKIPPED]),
+            'low_battery' => 'nullable|boolean',
+            'per_page' => 'nullable|integer|min:1|max:200',
+        ]);
+
+        $from = $data['from'] ?? now()->toDateString();
+        $to = $data['to'] ?? $from;
+
+        $page = FieldVisit::query()
+            ->with(['customer:id,name,phone,latitude,longitude', 'employee:id,name'])
+            ->whereDate('planned_date', '>=', $from)->whereDate('planned_date', '<=', $to)
+            ->when($data['employee_id'] ?? null, fn ($q, $id) => $q->where('employee_id', $id))
+            ->when($data['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
+            ->when($request->boolean('low_battery'), fn ($q) => $q->where('battery_at_check_in', '<=', 20))
+            ->orderByDesc('planned_date')->orderBy('employee_id')->orderBy('sequence')
+            ->paginate((int) ($data['per_page'] ?? 50));
+
+        $page->getCollection()->transform(function (FieldVisit $v) {
+            $c = $v->customer;
+            $distance = ($v->check_in_lat !== null && $c?->latitude !== null && $c?->longitude !== null)
+                ? (int) round(self::distanceMetres((float) $v->check_in_lat, (float) $v->check_in_lng, (float) $c->latitude, (float) $c->longitude))
+                : null;
+
+            return [
+                'id' => $v->id,
+                'planned_date' => $v->planned_date?->toDateString(),
+                'status' => $v->status,
+                'employee' => $v->employee?->only(['id', 'name']),
+                'customer' => $c?->only(['id', 'name', 'phone']),
+                'check_in_at' => $v->check_in_at,
+                'check_out_at' => $v->check_out_at,
+                'duration_minutes' => ($v->check_in_at && $v->check_out_at) ? (int) $v->check_in_at->diffInMinutes($v->check_out_at) : null,
+                'distance_at_check_in_m' => $distance,
+                'battery_at_check_in' => $v->battery_at_check_in,
+                'outcome' => $v->outcome,
+            ];
+        });
+
+        return response()->json(['success' => true, 'data' => $page]);
+    }
+
     /** Plans a visit; reps plan for themselves, managers for any rep. */
     public function store(Request $request): JsonResponse
     {

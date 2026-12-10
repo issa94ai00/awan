@@ -336,6 +336,20 @@
                     </el-form>
                 </section>
 
+                <section v-show="activeSection === 'field'" class="settings-section">
+                    <el-form :model="form" label-position="top" @submit.prevent>
+                        <h3 class="sub-head sub-head--first">{{ $t('fa_radius_title') }}</h3>
+                        <el-form-item :label="$t('fa_radius_label')">
+                            <el-input-number v-model="form.field_arrival_radius_m" :min="0" :max="100000" :step="50" controls-position="right" />
+                            <div class="field-help">{{ $t('fa_radius_help') }}</div>
+                        </el-form-item>
+                        <el-form-item>
+                            <el-switch v-model="form.field_require_variant" :active-text="$t('fa_variant_label')" />
+                            <div class="field-help">{{ $t('fa_variant_help') }}</div>
+                        </el-form-item>
+                    </el-form>
+                </section>
+
                 <section v-show="activeSection === 'numbering'" class="settings-section">
                     <el-form :model="form" label-position="top" @submit.prevent>
                         <el-alert :title="$t('dn_intro')" type="info" :closable="false" show-icon class="mb-4" />
@@ -1734,6 +1748,7 @@ const sectionGroups = computed(() => [
             { key: 'design', label: t('design'), hint: t('settings_hint_design'), icon: Brush },
             { key: 'printing', label: t('print_settings') || 'إعدادات وخيارات الطباعة', hint: t('print_settings_hint') || 'الترويسة الافتراضية، التنسيق، الألوان، الأختام والتوقيعات الرسمية', icon: Printer },
             { key: 'notifications', label: t('notifications'), hint: t('settings_hint_notifications'), icon: Bell },
+            { key: 'field', label: t('fa_section'), hint: t('fa_section_hint'), icon: Location },
         ],
     },
 ]);
@@ -1758,6 +1773,7 @@ const sectionFor = (key) => {
     if (['default_currency', 'default_language', 'timezone'].includes(key)) return 'localization';
     if (/^number_/.test(key)) return 'numbers';
     if (/^doc_prefix_/.test(key)) return 'numbering';
+    if (/^field_/.test(key)) return 'field';
     if (/^(contact_|address|working_hours)/.test(key)) return 'contact';
     if (SOCIAL_KEYS.includes(key)) return 'social';
     if (/^meta_|^google_analytics$|^ogImage$/.test(key)) return 'seo';
@@ -1915,6 +1931,8 @@ const form = reactive({
     print_terms: '',
     ...NUMBER_DEFAULTS,
     ...DOC_PREFIX_DEFAULTS,
+    field_arrival_radius_m: 0,
+    field_require_variant: false,
 });
 
 const colorPalettes = [
@@ -2524,6 +2542,8 @@ const loadSettings = (settings) => {
     DOC_PREFIX_KEYS.forEach((key) => {
         form[key] = settings[key] ? String(settings[key]) : DOC_PREFIX_DEFAULTS[key];
     });
+    form.field_arrival_radius_m = Number(settings.field_arrival_radius_m) || 0;
+    form.field_require_variant = normalizeBoolean(settings.field_require_variant ?? '0');
     takeSnapshot();
 };
 
@@ -3042,6 +3062,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.field-help { width: 100%; margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--el-text-color-secondary); }
 
 
 

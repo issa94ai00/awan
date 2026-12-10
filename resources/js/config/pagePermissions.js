@@ -20,6 +20,7 @@ const PAGE_PERMISSIONS = [
     ['/admin/sales/quotes', 'sales.quotes.view'],
     ['/admin/sales/sales-orders', 'sales.orders.view'],
     ['/admin/sales/payments', 'sales.payments.view'],
+    ['/admin/sales/field-visits', 'field.team.view'],
     ['/admin/sales/reports', 'sales.reports.view'],
     ['/admin/rma', 'rma.view'],
     ['/admin/rma/create', 'rma.create'],

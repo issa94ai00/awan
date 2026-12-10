@@ -195,6 +195,13 @@
                     <template #default="{ row }">
                         <div class="cell-stack">
                             <span class="mono" dir="ltr">{{ row.invoice_number }}</span>
+                            <el-tooltip
+                                v-if="row.print_count > 1"
+                                :content="$t('inv_reprint_hint', { n: row.print_count, date: formatDate(row.last_printed_at) })"
+                                placement="top"
+                            >
+                                <el-tag size="small" type="warning" effect="plain" class="reprint-tag">{{ $t('inv_printed_times', { n: row.print_count }) }}</el-tag>
+                            </el-tooltip>
                             <span class="cell-secondary">
                                 {{ formatDate(row.created_at) }}
                                 <template v-if="row.sales_order">
@@ -789,6 +796,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.reprint-tag { width: fit-content; }
 .invoices-page { font-family: 'Cairo', sans-serif; }
 
 /* ── Cards ── */

@@ -42,6 +42,8 @@ final class PagePermissions
         'sales.quotes.view' => ['صفحة عروض الأسعار', 'sales', 'sales', '/admin/sales/quotes'],
         'sales.orders.view' => ['صفحة أوامر البيع', 'sales', 'sales', '/admin/sales/sales-orders'],
         'sales.payments.view' => ['صفحة المدفوعات', 'sales', 'sales', '/admin/sales/payments'],
+        // Same permission as the field team screen and the visits endpoint behind it.
+        'field.team.view' => ['شاشة الفريق الميداني والزيارات', 'sales', 'sales', '/admin/sales/field-visits'],
         'sales.reports.view' => ['صفحة تقارير المبيعات الاحترافية', 'sales', 'sales', '/admin/sales/reports'],
 
         // Returns (RMA)
