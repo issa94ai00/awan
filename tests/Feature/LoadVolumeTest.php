@@ -154,3 +154,54 @@ test('key lists, reports and KPIs stay inside the time budget at volume', functi
 
     expect($slow)->toBe([], implode('; ', $slow));
 })->group('load');
+
+/**
+ * Write path: records many payments through the real PaymentRecorder against a
+ * sizeable existing ledger, then proves nothing drifted. Runs on the in-memory
+ * test database only. LOAD_PAYMENTS sets the count; LOAD_WRITE_BUDGET_MS the
+ * allowed average per payment.
+ */
+test('recording payments at volume stays fast and keeps the ledger balanced', function () {
+    $count = (int) env('LOAD_PAYMENTS', 200);
+    $budgetMs = (int) env('LOAD_WRITE_BUDGET_MS', 400);
+
+    $customer = \App\Models\Customer::create(['name' => 'عميل كتابة', 'phone' => '+966500009999', 'status' => 'نشط', 'balance' => 0]);
+    $recorder = app(\App\Services\Sales\PaymentRecorder::class);
+
+    // Pre-existing ledger so posting is not measured against an empty table.
+    seedInBulk('journal_entry_headers', (int) env('LOAD_JOURNALS', 5000), fn ($i) => [
+        'entry_number' => 'JE-W-'.$i, 'entry_date' => now()->toDateString(), 'source_module' => 'load',
+        'status' => 'posted', 'total_debit' => 100, 'total_credit' => 100,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $invoices = [];
+    for ($i = 0; $i < $count; $i++) {
+        $invoices[] = \App\Models\Invoice::create([
+            'invoice_number' => 'INV-W-'.$i, 'customer_id' => $customer->id,
+            'subtotal' => 100, 'tax' => 0, 'discount' => 0, 'additional_charges' => 0, 'total' => 100,
+            'paid_amount' => 0, 'due_amount' => 100, 'status' => \App\Models\Invoice::STATUS_CONFIRMED,
+            'created_by' => $this->admin->id, 'currency' => 'SAR',
+        ]);
+    }
+    $customer->updateBalance(100 * $count);
+
+    $start = hrtime(true);
+    foreach ($invoices as $invoice) {
+        $recorder->record($invoice, 100, ['method' => 'cash', 'created_by' => $this->admin->id]);
+    }
+    $avg = (hrtime(true) - $start) / 1e6 / $count;
+    fwrite(STDERR, sprintf("  load payment write avg %.1f ms over %d payments\n", $avg, $count));
+
+    expect($avg)->toBeLessThan($budgetMs);
+    expect((float) $customer->refresh()->balance)->toBe(0.0);
+    expect(DB::table('invoices')->where('customer_id', $customer->id)->sum('due_amount') + 0)->toBe(0);
+    expect(DB::table('payments')->where('customer_id', $customer->id)->count())->toBe($count);
+
+    expect(DB::table('journal_entry_headers')->where('posting_key', 'like', 'payment:%')->count())->toBe($count);
+
+    $unbalanced = DB::table('journal_entry_lines')
+        ->selectRaw('journal_entry_header_id')->groupBy('journal_entry_header_id')
+        ->havingRaw('ROUND(SUM(debit) - SUM(credit), 2) != 0')->count();
+    expect($unbalanced)->toBe(0);
+})->group('load');
