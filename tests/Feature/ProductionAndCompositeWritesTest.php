@@ -160,6 +160,10 @@ test('composite assembly create refuses on shortage and completes a pending orde
     expect(compOnHand($this->comp->id, $this->warehouse->id))->toBe([4, 0, 4]);
     expect(compOnHand($this->parent->id, $this->warehouse->id)[0])->toBe(3);
 
+    // the stock change goes through the movement ledger, not around it
+    expect(DB::table('stock_movements')->where('product_id', $this->comp->id)->where('movement_type', 'out')->exists())->toBeTrue();
+    expect(DB::table('stock_movements')->where('product_id', $this->parent->id)->where('movement_type', 'in')->exists())->toBeTrue();
+
     // completing again is refused and moves nothing
     $this->postJson("/api/v1/admin/composite-products/assembly-orders/$orderId/complete")
         ->assertOk()->assertJsonPath('success', false);
