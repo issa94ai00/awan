@@ -166,6 +166,7 @@
                     :row-key="(row) => section.key + '-' + (row.id ?? 0)"
                     show-summary
                     :summary-method="(p) => summary(p, section)"
+                    @expand-change="(row, expanded) => section.key === 'receivables' && onExpand(row, expanded)"
                     class="ag-table"
                     :class="{ 'has-docs': section.key === 'receivables' }"
                 >
@@ -173,15 +174,16 @@
                          the answer; opening the row shows them. -->
                     <el-table-column v-if="section.key === 'receivables'" type="expand" width="40">
                         <template #default="{ row }">
-                            <div class="docs">
-                                <div class="doc is-head">
+                            <div class="docs" v-loading="docsFor(row).loading">
+                                <p v-if="docsFor(row).error" class="docs-error">{{ docsFor(row).error }}</p>
+                                <div v-else class="doc is-head">
                                     <span>{{ $t('ag_invoice') }}</span>
                                     <span>{{ $t('ag_issued') }}</span>
                                     <span>{{ $t('ag_due') }}</span>
                                     <span>{{ $t('ag_age') }}</span>
                                     <span class="ta-end">{{ $t('ag_outstanding') }}</span>
                                 </div>
-                                <div v-for="doc in sortedDocs(row)" :key="doc.number" class="doc">
+                                <div v-for="doc in docsFor(row).items" :key="doc.number" class="doc">
                                     <span class="code-badge">{{ doc.number }}</span>
                                     <span class="cell-date">{{ doc.date }}</span>
                                     <span class="cell-date">{{ doc.due_date || '—' }}</span>
@@ -202,7 +204,7 @@
                                     @click.stop
                                 >{{ row.name }}</router-link>
                                 <span v-else class="party-name is-plain">{{ row.name }}</span>
-                                <span v-if="row.documents?.length" class="party-sub">{{ $t('ag_invoices_count', { count: row.documents.length }) }}</span>
+                                <span v-if="row.document_count" class="party-sub">{{ $t('ag_invoices_count', { count: row.document_count }) }}</span>
                             </span>
                         </template>
                     </el-table-column>
@@ -303,7 +305,10 @@ const reload = async () => {
     error.value = '';
     router.replace({ query: asOf.value === todayIso ? {} : { as_of: asOf.value } });
     try {
-        const res = await accountingReportsApi.aging({ as_of: asOf.value });
+        // The invoice lists are most of the payload, so they are fetched per
+        // customer when a row is opened (see onExpand) rather than all at once.
+        const res = await accountingReportsApi.aging({ as_of: asOf.value, documents: 0 });
+        docsCache.value = {};
         report.value = res.data?.data || null;
     } catch (e) {
         error.value = e.response?.data?.message || e.message || t('failed_to_load_report');
@@ -359,8 +364,27 @@ const summary = ({ columns }, section) => {
 
 const daysBetween = (from, to) => Math.round((new Date(to) - new Date(from)) / 86400000);
 
-/** Oldest debt first: that is the one to chase. */
-const sortedDocs = (row) => [...(row.documents || [])].sort((a, b) => String(a.due_date || a.date).localeCompare(String(b.due_date || b.date)));
+/**
+ * A customer's open invoices, loaded the first time their row is opened and
+ * kept until the report is reloaded. The server returns them oldest debt first.
+ */
+const docsCache = ref({});
+const docKey = (row) => `${report.value?.as_of || asOf.value}:${row.id ?? 0}`;
+const docsFor = (row) => docsCache.value[docKey(row)] || { items: [], loading: false, error: '' };
+
+const onExpand = async (row, expanded) => {
+    const key = docKey(row);
+    if (!expanded || docsCache.value[key]?.items?.length || docsCache.value[key]?.loading) return;
+
+    docsCache.value = { ...docsCache.value, [key]: { items: [], loading: true, error: '' } };
+    try {
+        const res = await accountingReportsApi.agingDocuments({ as_of: asOf.value, party_id: row.id ?? 0 });
+        docsCache.value = { ...docsCache.value, [key]: { items: res.data?.data?.documents || [], loading: false, error: '' } };
+    } catch (e) {
+        const error = e.response?.data?.message || e.message || t('failed_to_load_report');
+        docsCache.value = { ...docsCache.value, [key]: { items: [], loading: false, error } };
+    }
+};
 
 const ageLabel = (doc) => {
     const due = doc.due_date || doc.date;
@@ -619,6 +643,8 @@ strong.amt { font-weight: 800; color: var(--ov-text); }
 }
 
 .docs { padding-block: 0.3rem 0.6rem; padding-inline: 2.75rem 1rem; }
+.docs-error { margin: 0.5rem 0; color: var(--el-color-danger, #c0392b); font-size: 0.85rem; }
+.docs { min-height: 3rem; }
 
 .doc {
     display: grid;

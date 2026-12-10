@@ -32,6 +32,11 @@ export const accountingReportsApi = {
         return api.get('/admin/accounting/aging', { params });
     },
 
+    /** One customer's open invoices behind their aging figure (party_id 0 = no customer). */
+    agingDocuments(params = {}) {
+        return api.get('/admin/accounting/aging/documents', { params });
+    },
+
     /** Tax collected against tax paid, and what is left owing. */
     vatReturn(params = {}) {
         return api.get('/admin/accounting/vat-return', { params });

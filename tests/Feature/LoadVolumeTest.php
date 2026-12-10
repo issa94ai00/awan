@@ -139,6 +139,8 @@ test('key lists, reports and KPIs stay inside the time budget at volume', functi
         '/api/v1/admin/accounting/balance-sheet',
         '/api/v1/admin/accounting/income-statement',
         '/api/v1/admin/accounting/aging',
+        '/api/v1/admin/accounting/aging?documents=0',
+        '/api/v1/admin/accounting/aging/documents?party_id='.$customerIds[0],
         '/api/v1/admin/accounting/account-statement?account_id='.$accountIds[0],
         '/api/v1/admin/customers/'.$customerIds[0].'/statement',
     ] as $url) {

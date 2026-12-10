@@ -692,6 +692,7 @@ Route::prefix('v1')->middleware('web')->group(function () {
                 // what for how long — both read straight from the ledger.
                 Route::get('/accounting/account-statement', [AccountingReportController::class, 'accountStatement'])->name('api.admin.accounting.account-statement');
                 Route::get('/accounting/aging', [AccountingReportController::class, 'aging'])->name('api.admin.accounting.aging');
+                Route::get('/accounting/aging/documents', [AccountingReportController::class, 'agingDocuments'])->name('api.admin.accounting.aging.documents');
                 Route::get('/accounting/vat-return', [AccountingReportController::class, 'vatReturn'])->name('api.admin.accounting.vat-return');
                 Route::get('/accounting/cash-flow', [AccountingReportController::class, 'cashFlow'])->name('api.admin.accounting.cash-flow');
                 // The documents behind one party's balance — what the aging

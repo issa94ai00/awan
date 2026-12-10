@@ -1341,7 +1341,13 @@ class AccountingReportController extends Controller
     {
         $asOf = $this->parseDate($request->input('as_of'), now())->toDateString();
 
-        $receivables = $this->ageReceivables($asOf);
+        // The per-invoice lists are most of the payload (3 MB at 50k invoices),
+        // so a screen that loads them on demand can ask for `documents=0` and
+        // fetch one customer's at a time from `agingDocuments`. The default is
+        // unchanged: callers that never heard of the flag still get everything.
+        $withDocuments = filter_var($request->input('documents', true), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? true;
+
+        $receivables = $this->ageReceivables($asOf, $withDocuments);
         $payables = $this->agePayables($asOf);
 
         return response()->json([
@@ -1408,23 +1414,9 @@ class AccountingReportController extends Controller
      *
      * @return array<string,mixed>
      */
-    private function ageReceivables(string $asOf): array
+    private function ageReceivables(string $asOf, bool $withDocuments = true): array
     {
-        $invoices = DB::table('invoices')
-            ->leftJoin('customers', 'customers.id', '=', 'invoices.customer_id')
-            ->where('invoices.status', '!=', 'cancelled')
-            ->whereDate('invoices.created_at', '<=', $asOf)
-            ->whereRaw('COALESCE(invoices.due_amount, 0) > 0.005')
-            ->select([
-                'invoices.id',
-                'invoices.invoice_number',
-                'invoices.due_amount',
-                'invoices.due_date',
-                'invoices.created_at',
-                'invoices.customer_id',
-                'customers.name as customer_name',
-            ])
-            ->get();
+        $invoices = $this->openInvoices($asOf);
 
         $parties = [];
 
@@ -1436,6 +1428,7 @@ class AccountingReportController extends Controller
                 'name' => $invoice->customer_name ?: 'بدون عميل',
                 'total' => 0.0,
                 'buckets' => $this->emptyBuckets(),
+                'document_count' => 0,
                 'documents' => [],
             ];
 
@@ -1445,16 +1438,82 @@ class AccountingReportController extends Controller
 
             $parties[$key]['total'] = round($parties[$key]['total'] + $amount, 2);
             $parties[$key]['buckets'][$bucket] = round($parties[$key]['buckets'][$bucket] + $amount, 2);
-            $parties[$key]['documents'][] = [
-                'number' => $invoice->invoice_number,
-                'date' => substr((string) $invoice->created_at, 0, 10),
-                'due_date' => $invoice->due_date ? substr((string) $invoice->due_date, 0, 10) : null,
-                'amount' => $amount,
-                'bucket' => $bucket,
-            ];
+            $parties[$key]['document_count']++;
+
+            if ($withDocuments) {
+                $parties[$key]['documents'][] = $this->agingDocument($invoice, $amount, $bucket);
+            }
+        }
+
+        if (! $withDocuments) {
+            foreach ($parties as &$party) {
+                unset($party['documents']);
+            }
+            unset($party);
         }
 
         return $this->presentAging($parties, 'accounts_receivable');
+    }
+
+    /** Open, uncancelled invoices as of a date; one customer's when an id is given (0 = no customer). */
+    private function openInvoices(string $asOf, ?int $customerId = null)
+    {
+        return DB::table('invoices')
+            ->leftJoin('customers', 'customers.id', '=', 'invoices.customer_id')
+            ->where('invoices.status', '!=', 'cancelled')
+            ->whereDate('invoices.created_at', '<=', $asOf)
+            ->whereRaw('COALESCE(invoices.due_amount, 0) > 0.005')
+            ->when($customerId !== null, fn ($q) => $customerId === 0
+                ? $q->whereNull('invoices.customer_id')
+                : $q->where('invoices.customer_id', $customerId))
+            ->select([
+                'invoices.id',
+                'invoices.invoice_number',
+                'invoices.due_amount',
+                'invoices.due_date',
+                'invoices.created_at',
+                'invoices.customer_id',
+                'customers.name as customer_name',
+            ])
+            ->get();
+    }
+
+    private function agingDocument(object $invoice, float $amount, string $bucket): array
+    {
+        return [
+            'number' => $invoice->invoice_number,
+            'date' => substr((string) $invoice->created_at, 0, 10),
+            'due_date' => $invoice->due_date ? substr((string) $invoice->due_date, 0, 10) : null,
+            'amount' => $amount,
+            'bucket' => $bucket,
+        ];
+    }
+
+    /**
+     * The invoices behind one customer's aging figure, oldest debt first.
+     * `party_id=0` is the "no customer" row.
+     */
+    public function agingDocuments(Request $request): JsonResponse
+    {
+        $request->validate(['party_id' => 'required|integer|min:0']);
+
+        $asOf = $this->parseDate($request->input('as_of'), now())->toDateString();
+
+        $documents = $this->openInvoices($asOf, (int) $request->input('party_id'))
+            ->map(function ($invoice) use ($asOf) {
+                $due = $invoice->due_date ?: (string) $invoice->created_at;
+                $bucket = $this->bucketFor(substr((string) $due, 0, 10), $asOf);
+
+                return $this->agingDocument($invoice, round((float) $invoice->due_amount, 2), $bucket);
+            })
+            ->sortBy(fn ($d) => (string) ($d['due_date'] ?: $d['date']))
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Aging documents retrieved successfully',
+            'data' => ['as_of' => $asOf, 'documents' => $documents],
+        ]);
     }
 
     /**
@@ -1495,6 +1554,7 @@ class AccountingReportController extends Controller
                 'name' => $supplier->name,
                 'total' => $amount,
                 'buckets' => array_merge($this->emptyBuckets(), [$bucket => $amount]),
+                'document_count' => 0,
                 'documents' => [],
             ];
         }

@@ -279,3 +279,57 @@ test('suppliers are aged against the payables account', function () {
     // Raised on 1 May and unpaid on 30 June: 60 days late.
     expect((float) $payables['buckets']['31_60'])->toBe(200.0);
 });
+
+/* -------------------------------------------------------------------- *
+ * Lazy aging documents
+ * -------------------------------------------------------------------- */
+
+test('aging with documents=0 drops the invoice lists but keeps the figures and a count', function () {
+    ($this->invoice)(200, '2026-05-01', '2026-06-10');
+    ($this->invoice)(300, '2026-02-01', '2026-03-01');
+
+    $full = $this->actingAs($this->admin)
+        ->getJson('/api/v1/admin/accounting/aging?as_of=2026-06-30')->assertOk()->json('data.receivables');
+    $lean = $this->actingAs($this->admin)
+        ->getJson('/api/v1/admin/accounting/aging?as_of=2026-06-30&documents=0')->assertOk()->json('data.receivables');
+
+    expect($full['parties'][0]['documents'])->toHaveCount(2);
+    expect($full['parties'][0]['document_count'])->toBe(2);
+
+    expect($lean['parties'][0])->not->toHaveKey('documents');
+    expect($lean['parties'][0]['document_count'])->toBe(2);
+    expect($lean['buckets'])->toBe($full['buckets']);
+    expect($lean['total'])->toBe($full['total']);
+    expect($lean['reconciled'])->toBe($full['reconciled']);
+});
+
+test('one customer documents come back oldest debt first, with the same buckets as the report', function () {
+    ($this->invoice)(100, '2026-06-01', '2026-07-15');
+    ($this->invoice)(300, '2026-02-01', '2026-03-01');
+    ($this->invoice)(200, '2026-05-01', '2026-06-10');
+
+    $docs = $this->actingAs($this->admin)
+        ->getJson('/api/v1/admin/accounting/aging/documents?as_of=2026-06-30&party_id='.$this->customer->id)
+        ->assertOk()->json('data.documents');
+
+    expect(array_column($docs, 'bucket'))->toBe(['over_90', '1_30', 'current']);
+    expect(array_map('floatval', array_column($docs, 'amount')))->toBe([300.0, 200.0, 100.0]);
+
+    $full = $this->actingAs($this->admin)
+        ->getJson('/api/v1/admin/accounting/aging?as_of=2026-06-30')->json('data.receivables.parties.0.documents');
+    expect(collect($full)->sortBy('number')->pluck('bucket')->sort()->values()->all())
+        ->toBe(collect($docs)->pluck('bucket')->sort()->values()->all());
+});
+
+test('aging documents stay inside one customer and need a party id', function () {
+    $other = \App\Models\Customer::create(['name' => 'عميل آخر', 'status' => 'active']);
+    ($this->invoice)(100, '2026-05-01', '2026-06-10');
+
+    $this->actingAs($this->admin)
+        ->getJson('/api/v1/admin/accounting/aging/documents?as_of=2026-06-30&party_id='.$other->id)
+        ->assertOk()->assertJsonCount(0, 'data.documents');
+
+    $this->actingAs($this->admin)
+        ->getJson('/api/v1/admin/accounting/aging/documents?as_of=2026-06-30')
+        ->assertStatus(422);
+});
