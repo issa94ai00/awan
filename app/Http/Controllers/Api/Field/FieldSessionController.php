@@ -39,6 +39,7 @@ class FieldSessionController extends Controller
                 // What the app must enforce before it offers a line to the server.
                 'settings' => [
                     'require_variant' => FieldOrderController::requiresVariant(),
+                    'arrival_radius_m' => (int) \App\Models\Setting::get('field_arrival_radius_m', 0),
                 ],
             ],
         ]);

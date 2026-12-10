@@ -42,6 +42,24 @@ class FieldCollectionController extends Controller
         return response()->json(['success' => true, 'data' => $rows]);
     }
 
+    /** Records that the app printed an invoice, so reprints are visible to the office. */
+    public function printed(Request $request, Invoice $invoice): JsonResponse
+    {
+        $now = now();
+        $invoice->forceFill([
+            'first_printed_at' => $invoice->first_printed_at ?? $now,
+            'last_printed_at' => $now,
+            'print_count' => (int) $invoice->print_count + 1,
+        ])->save();
+
+        return response()->json(['success' => true, 'data' => [
+            'invoice_id' => $invoice->id,
+            'print_count' => $invoice->print_count,
+            'first_printed_at' => $invoice->first_printed_at,
+            'is_reprint' => $invoice->print_count > 1,
+        ]]);
+    }
+
     public function collect(Request $request, PaymentRecorder $payments): JsonResponse
     {
         $data = $request->validate([

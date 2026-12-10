@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\FieldRoute;
 use App\Models\FieldVisit;
+use App\Models\Setting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -97,10 +98,26 @@ class FieldVisitController extends Controller
             'latitude' => 'required|numeric|between:-90,90',
             'longitude' => 'required|numeric|between:-180,180',
             'accuracy' => 'nullable|numeric|min:0',
+            'battery_level' => 'nullable|integer|between:0,100',
         ]);
 
         if ($v->status !== FieldVisit::STATUS_PLANNED) {
             return $this->fail('الزيارة بدأت أو انتهت بالفعل.', 422);
+        }
+
+        // Optional strict mode (setting `field_arrival_radius_m`, 0 = off): the
+        // rep must be within the radius of the customer's saved location.
+        $radius = (int) Setting::get('field_arrival_radius_m', 0);
+        $customer = $v->customer;
+        if ($radius > 0 && $customer && $customer->latitude !== null && $customer->longitude !== null) {
+            $metres = self::distanceMetres((float) $data['latitude'], (float) $data['longitude'], (float) $customer->latitude, (float) $customer->longitude);
+            if ($metres > $radius) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'أنت بعيد عن موقع العميل. اقترب ضمن '.$radius.' متر لتسجيل الوصول.',
+                    'data' => ['reason' => 'too_far', 'distance_m' => (int) round($metres), 'radius_m' => $radius],
+                ], 422);
+            }
         }
 
         $v->update([
@@ -110,9 +127,21 @@ class FieldVisitController extends Controller
             'check_in_lat' => $data['latitude'],
             'check_in_lng' => $data['longitude'],
             'check_in_accuracy' => $data['accuracy'] ?? null,
+            'battery_at_check_in' => $data['battery_level'] ?? null,
         ]);
 
         return response()->json(['success' => true, 'data' => $v->fresh()]);
+    }
+
+    /** Great-circle distance between two coordinates, in metres. */
+    public static function distanceMetres(float $lat1, float $lng1, float $lat2, float $lng2): float
+    {
+        $r = 6371000;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLng = deg2rad($lng2 - $lng1);
+        $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLng / 2) ** 2;
+
+        return 2 * $r * asin(min(1, sqrt($a)));
     }
 
     /** Departure with the visit's outcome. */

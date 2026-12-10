@@ -10,6 +10,7 @@ use App\Models\SalesOrder;
 use App\Services\AuditService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /** Team screen and remote sign-out for managers (ERP-23). */
 class FieldTeamController extends Controller
@@ -45,6 +46,12 @@ class FieldTeamController extends Controller
             return response()->json(['success' => false, 'message' => 'الموظف بلا حساب.', 'data' => null], 422);
         }
 
+        // Remember which tokens were revoked so the phone is told "session revoked"
+        // (and can wipe its local data) instead of a plain 401.
+        $now = now();
+        $e->user->tokens()->pluck('id')->each(fn ($id) => DB::table('revoked_sessions')->insertOrIgnore([
+            'token_id' => $id, 'user_id' => $e->user->id, 'revoked_at' => $now,
+        ]));
         $count = $e->user->tokens()->delete();
 
         app(AuditService::class)->log('field_sessions_revoked', 'employee', $e->id, 'إبطال جلسات الهاتف للموظف '.$e->name, null, ['revoked' => $count], 'field');

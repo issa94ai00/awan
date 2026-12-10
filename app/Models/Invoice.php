@@ -74,6 +74,8 @@ class Invoice extends Model
     }
 
     protected $casts = [
+        'first_printed_at' => 'datetime',
+        'last_printed_at' => 'datetime',
         'subtotal' => 'decimal:5',
         'tax' => 'decimal:5',
         'discount' => 'decimal:5',

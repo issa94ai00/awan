@@ -51,6 +51,8 @@ class FieldContract extends Command
         $out[] = "- Order refusals (422) carry `data.reason`: `insufficient_stock`, `supply_confirmation_required` (answer by resending with `supply_from_main: true`, same `Idempotency-Key`), `variant_required`, `variant_mismatch`. Only 2xx responses are stored under a key, so a corrected retry with the same key runs again.";
         $out[] = "- `GET /field/me` returns `data.settings.require_variant`. When true (admin setting `field_require_variant`), every order and preview line for a product that has variants must send `product_variant_id`.";
         $out[] = "- Rate limits: `POST /auth/login` is limited per account and address (a 429 carries `code: rate_limited`, `retry_after` seconds and a `Retry-After` header); every `/field/*` route is limited per signed-in user (" . \App\Support\RateLimits::FIELD_PER_USER . " per minute, sized for an offline-queue replay). On 429 wait `retry_after` and resend the same operation with the same `Idempotency-Key` — a 429 is never stored.";
+        $out[] = "- A 401 with `code: session_revoked` means an admin ended this phone's session (lost or stolen device): wipe local data and sign out. Any other 401 is an ordinary expired or invalid token.";
+        $out[] = "- `GET /field/me` also returns `data.settings.arrival_radius_m` (setting `field_arrival_radius_m`, 0 = off). When above 0, a check-in farther than that from the customer's saved location is refused with 422 `data.reason: too_far`.";
         $out[] = "- Permission names below are Spatie permissions; admins bypass them.\n";
         $out[] = "## Endpoints\n";
 

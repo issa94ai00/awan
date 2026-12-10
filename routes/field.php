@@ -50,6 +50,9 @@ Route::middleware('permission:field.team.view')->group(function () {
     Route::post('/team/{employee}/revoke-sessions', [FieldTeamController::class, 'revokeSessions'])->whereNumber('employee')->name('api.field.team.revoke');
 });
 
+// Print tracking: any seller or collector who printed an invoice reports it.
+Route::post('/invoices/{invoice}/printed', [FieldCollectionController::class, 'printed'])->whereNumber('invoice')->middleware('permission:sales.view|field.collect')->name('api.field.invoices.printed');
+
 // ERP-25: collector and driver
 Route::middleware('permission:field.collect')->group(function () {
     Route::get('/collections/outstanding', [FieldCollectionController::class, 'outstanding'])->name('api.field.collections.outstanding');

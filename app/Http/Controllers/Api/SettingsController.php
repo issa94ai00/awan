@@ -142,6 +142,8 @@ class SettingsController extends Controller
             // Field app: refuse lines for products with variants that name none.
             // Deliberately not in $booleanFields — an absent value must leave it alone.
             'settings.field_require_variant' => 'sometimes|boolean',
+            // Metres a rep may be from the customer to check in; 0 turns the check off.
+            'settings.field_arrival_radius_m' => 'sometimes|integer|min:0|max:100000',
             'settings.default_currency' => ['nullable', 'string', Rule::in($availableCurrencies)],
             'settings.default_language' => ['nullable', 'in:'.implode(',', $availableLanguages)],
             'settings.timezone' => ['nullable', 'in:'.implode(',', $availableTimezones)],

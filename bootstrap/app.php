@@ -63,5 +63,24 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        // A token an admin revoked ("revoke sessions" on the team screen) answers
+        // 401 `session_revoked`, so the field app can wipe a lost phone's data.
+        // Every other missing/expired token keeps the framework's plain 401.
+        $exceptions->render(function (\Illuminate\Auth\AuthenticationException $e, \Illuminate\Http\Request $request) {
+            if (! $request->is('api/*')) {
+                return null;
+            }
+            $bearer = (string) $request->bearerToken();
+            $id = str_contains($bearer, '|') ? (int) strstr($bearer, '|', true) : 0;
+            if ($id > 0 && \Illuminate\Support\Facades\DB::table('revoked_sessions')->where('token_id', $id)->exists()) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'session_revoked',
+                    'message' => 'تم إنهاء هذه الجلسة من الإدارة.',
+                    'data' => null,
+                ], 401);
+            }
+
+            return null;
+        });
     })->create();
