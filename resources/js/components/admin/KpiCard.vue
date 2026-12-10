@@ -16,6 +16,28 @@
         <span v-if="m.sub" class="kpi-sub">{{ m.sub }}</span>
       </div>
     </div>
+
+    <div v-if="kpis && hasBreakdown" class="kpi-margin">
+      <el-button link type="primary" size="small" @click="showMargin = !showMargin">
+        {{ showMargin ? 'إخفاء تفصيل الهامش' : 'تفصيل الهامش حسب الصنف والفرع' }}
+      </el-button>
+      <div v-if="showMargin" class="kpi-margin-grid">
+        <div v-for="t in marginTables" :key="t.key">
+          <h4>{{ t.title }}</h4>
+          <table class="kpi-margin-table">
+            <thead><tr><th>{{ t.col }}</th><th>الإيراد</th><th>الهامش</th></tr></thead>
+            <tbody>
+              <tr v-for="r in t.rows" :key="r.id ?? r.name">
+                <td>{{ r.name || '—' }}</td>
+                <td dir="ltr">{{ fmt(r.revenue, 'currency') }}</td>
+                <td dir="ltr" :class="marginClass(r.margin)">{{ fmt(r.margin, '%') }}</td>
+              </tr>
+              <tr v-if="!t.rows.length"><td colspan="3" class="muted">لا بيانات بتكلفة مسجلة</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -27,6 +49,17 @@ const days = ref(90);
 const loading = ref(false);
 const error = ref(false);
 const kpis = ref(null);
+const showMargin = ref(false);
+
+const hasBreakdown = computed(() => !!kpis.value?.gross_margin?.by_product);
+const marginClass = (m) => (m === null || m === undefined ? '' : m < 0 ? 'neg' : m < 10 ? 'low' : '');
+const marginTables = computed(() => {
+  const g = kpis.value?.gross_margin ?? {};
+  return [
+    { key: 'p', title: 'حسب الصنف (الأعلى إيراداً)', col: 'الصنف', rows: g.by_product ?? [] },
+    { key: 'b', title: 'حسب الفرع / المستودع', col: 'الفرع', rows: g.by_branch ?? [] },
+  ];
+});
 
 const fmt = (v, unit) => {
   if (v === null || v === undefined) return '—';
@@ -90,5 +123,13 @@ onMounted(load);
 .kpi-label { font-size: 12px; color: #4b5563; }
 .kpi-value { font-size: 20px; color: #111827; }
 .kpi-sub { font-size: 11px; color: #6b7280; }
+.kpi-margin { margin-top: 10px; }
+.kpi-margin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 8px; }
+.kpi-margin-grid h4 { margin: 0 0 6px; font-size: 13px; color: #374151; }
+.kpi-margin-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.kpi-margin-table th, .kpi-margin-table td { padding: 5px 6px; border-bottom: 1px solid #f1f5f9; text-align: start; }
+.kpi-margin-table .muted { color: #6b7280; }
+.kpi-margin-table .neg { color: #dc2626; font-weight: 600; }
+.kpi-margin-table .low { color: #d97706; }
 .kpi-error { color: #dc2626; font-size: 13px; }
 </style>
