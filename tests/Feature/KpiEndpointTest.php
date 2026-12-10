@@ -13,6 +13,13 @@ it('returns all nine management KPIs', function () {
         ]]);
 });
 
+it('breaks gross margin down by product and branch', function () {
+    $this->actingAs(User::factory()->admin()->create())
+        ->getJson('/api/v1/analytics/kpis')
+        ->assertOk()
+        ->assertJsonStructure(['kpis' => ['gross_margin' => ['value', 'by_product', 'by_branch']]]);
+});
+
 it('rejects an out-of-range window', function () {
     $this->actingAs(User::factory()->admin()->create())
         ->getJson('/api/v1/analytics/kpis?days=1')

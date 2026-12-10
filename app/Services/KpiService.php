@@ -153,8 +153,39 @@ class KpiService
             'value' => $revenue > 0 ? round(($revenue - $row->cost) / $revenue * 100, 1) : null,
             'unit' => '%',
             'revenue' => round($revenue, 2),
+            'by_product' => $this->marginBreakdown($from, 'product'),
+            'by_branch' => $this->marginBreakdown($from, 'branch'),
             'goal' => 'high',
         ];
+    }
+
+    /** Margin per product (top 10 by revenue) or per warehouse/branch, costed lines only. */
+    private function marginBreakdown($from, string $by): array
+    {
+        $q = DB::table('invoice_items as it')
+            ->join('invoices as i', 'i.id', '=', 'it.invoice_id')
+            ->where('i.status', '!=', 'cancelled')
+            ->where('i.created_at', '>=', $from)
+            ->where('it.total_cost', '>', 0);
+
+        if ($by === 'product') {
+            $q->leftJoin('products as p', 'p.id', '=', 'it.product_id')
+                ->groupBy('it.product_id', 'p.name_ar')
+                ->selectRaw('it.product_id as id, p.name_ar as name');
+        } else {
+            $q->leftJoin('warehouses as w', 'w.id', '=', DB::raw('COALESCE(it.warehouse_id, i.warehouse_id)'))
+                ->groupBy('w.id', 'w.name')
+                ->selectRaw('w.id as id, w.name as name');
+        }
+
+        return $q->selectRaw('SUM(it.total_price) as revenue, SUM(it.total_cost) as cost')
+            ->orderByDesc('revenue')->limit(10)->get()
+            ->map(fn ($r) => [
+                'id' => $r->id,
+                'name' => $r->name,
+                'revenue' => round((float) $r->revenue, 2),
+                'margin' => $r->revenue > 0 ? round(($r->revenue - $r->cost) / $r->revenue * 100, 1) : null,
+            ])->all();
     }
 
     /** Share of document-linked journal entries that were never reversed or hand-corrected. */
