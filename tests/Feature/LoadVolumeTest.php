@@ -267,3 +267,61 @@ test('confirming orders at volume stays fast and keeps stock and ledger consiste
         ->havingRaw('ROUND(SUM(debit) - SUM(credit), 2) != 0')->count();
     expect($unbalanced)->toBe(0);
 })->group('load');
+
+/**
+ * Stock movements at volume: every adjustment writes a movement, moves the
+ * warehouse balance, feeds or consumes FIFO layers and posts to the ledger.
+ * Alternates stock-in and stock-out across products so the cost layers are
+ * both created and consumed, over a sizeable existing movement table. Then
+ * proves the product totals, warehouse balances and ledger still agree.
+ * LOAD_MOVES sets the count; LOAD_MOVE_BUDGET_MS the allowed average per
+ * movement.
+ */
+test('stock movements at volume stay fast and keep balances and ledger consistent', function () {
+    $moves = (int) env('LOAD_MOVES', 400);
+    $budgetMs = (int) env('LOAD_MOVE_BUDGET_MS', 500);
+
+    $warehouse = \App\Models\Warehouse::create([
+        'name' => 'مستودع حركات', 'code' => 'WH-MOVE', 'location' => 'الرياض', 'status' => 'active',
+        'is_active' => true, 'is_primary' => true, 'location_type' => \App\Models\Warehouse::TYPE_WAREHOUSE,
+    ]);
+    $productIds = [];
+    for ($p = 0; $p < 20; $p++) {
+        $productIds[] = Product::create(['name_ar' => 'صنف حركة '.$p, 'sku' => 'SKU-MV-'.$p, 'price' => 10, 'cost_price' => 4])->id;
+    }
+
+    // Pre-existing history so the movement table is not measured empty.
+    seedInBulk('stock_movements', (int) env('LOAD_MOVEMENTS', 20000), fn ($i) => [
+        'product_id' => $this->product->id,
+        'movement_type' => $i % 2 === 0 ? 'in' : 'out',
+        'quantity' => 1 + $i % 20,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $before = DB::table('stock_movements')->count();
+
+    $svc = app(\App\Services\Inventory\InventoryService::class);
+    $start = hrtime(true);
+    for ($i = 0; $i < $moves; $i++) {
+        $pid = $productIds[$i % 20];
+        // Two ins for every out, so a layer exists to consume and stock never runs dry.
+        $qty = ($i % 3 === 2) ? -1 : 5;
+        $svc->adjust($pid, $qty, $warehouse->id, ['reason' => 'load', 'unit_cost' => 4]);
+    }
+    $avg = (hrtime(true) - $start) / 1e6 / $moves;
+    fwrite(STDERR, sprintf("  load stock movement avg %.1f ms over %d movements\n", $avg, $moves));
+
+    expect($avg)->toBeLessThan($budgetMs);
+    expect(DB::table('stock_movements')->count() - $before)->toBe($moves);
+
+    // Product total equals the sum of its warehouse rows, and nothing went negative.
+    foreach ($productIds as $pid) {
+        $total = (float) DB::table('products')->where('id', $pid)->value('stock_quantity');
+        $wh = (float) DB::table('warehouse_inventory')->where('product_id', $pid)->sum('quantity');
+        expect($total)->toBe($wh)->and($wh)->toBeGreaterThanOrEqual(0.0);
+    }
+
+    $unbalanced = DB::table('journal_entry_lines')
+        ->selectRaw('journal_entry_header_id')->groupBy('journal_entry_header_id')
+        ->havingRaw('ROUND(SUM(debit) - SUM(credit), 2) != 0')->count();
+    expect($unbalanced)->toBe(0);
+})->group('load');
