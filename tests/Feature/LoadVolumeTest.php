@@ -205,3 +205,65 @@ test('recording payments at volume stays fast and keeps the ledger balanced', fu
         ->havingRaw('ROUND(SUM(debit) - SUM(credit), 2) != 0')->count();
     expect($unbalanced)->toBe(0);
 })->group('load');
+
+/**
+ * Confirming orders at volume: each confirmation locks the order, reserves
+ * stock, raises the invoice and posts it. Measures the average per order over
+ * a sizeable existing ledger, then proves stock, receivables and the ledger
+ * still agree. LOAD_CONFIRMS sets the count; LOAD_CONFIRM_BUDGET_MS the allowed
+ * average per confirmation. Run on MySQL with DB_CONNECTION=mysql and a scratch
+ * database (the suite refreshes it).
+ */
+test('confirming orders at volume stays fast and keeps stock and ledger consistent', function () {
+    $count = (int) env('LOAD_CONFIRMS', 200);
+    $budgetMs = (int) env('LOAD_CONFIRM_BUDGET_MS', 800);
+
+    $warehouse = \App\Models\Warehouse::create([
+        'name' => 'مستودع حجم', 'code' => 'WH-LOAD', 'location' => 'الرياض', 'status' => 'active',
+        'is_active' => true, 'is_primary' => true, 'location_type' => \App\Models\Warehouse::TYPE_WAREHOUSE,
+    ]);
+    \App\Models\WarehouseInventory::create([
+        'warehouse_id' => $warehouse->id, 'product_id' => $this->product->id,
+        'quantity' => $count * 2, 'available_quantity' => $count * 2, 'reserved_quantity' => 0,
+        'damaged_quantity' => 0, 'quarantined_quantity' => 0,
+    ]);
+    $customer = \App\Models\Customer::create(['name' => 'عميل تأكيد', 'phone' => '+966500008888', 'status' => 'نشط', 'balance' => 0]);
+
+    seedInBulk('journal_entry_headers', (int) env('LOAD_JOURNALS', 5000), fn ($i) => [
+        'entry_number' => 'JE-C-'.$i, 'entry_date' => now()->toDateString(), 'source_module' => 'load',
+        'status' => 'posted', 'total_debit' => 100, 'total_credit' => 100,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $orders = [];
+    for ($i = 0; $i < $count; $i++) {
+        $order = \App\Models\SalesOrder::create([
+            'order_number' => 'SO-C-'.$i, 'customer_id' => $customer->id,
+            'status' => \App\Models\SalesOrder::STATUS_PENDING, 'order_date' => now()->toDateString(),
+            'subtotal' => 100, 'total' => 100, 'currency' => 'SAR',
+            'fulfillment_warehouse_id' => $warehouse->id, 'created_by' => $this->admin->id,
+        ]);
+        $item = $order->items()->create(['product_id' => $this->product->id, 'quantity' => 1, 'unit_price' => 100]);
+        $item->allocations()->create(['warehouse_id' => $warehouse->id, 'quantity' => 1]);
+        $orders[] = $order;
+    }
+
+    $workflow = app(\App\Services\Sales\SalesOrderWorkflowService::class);
+    $start = hrtime(true);
+    foreach ($orders as $order) {
+        $workflow->transitionTo($order->refresh(), \App\Models\SalesOrder::STATUS_CONFIRMED);
+    }
+    $avg = (hrtime(true) - $start) / 1e6 / $count;
+    fwrite(STDERR, sprintf("  load confirm avg %.1f ms over %d orders\n", $avg, $count));
+
+    expect($avg)->toBeLessThan($budgetMs);
+    expect(\App\Models\SalesOrder::where('customer_id', $customer->id)->where('status', \App\Models\SalesOrder::STATUS_CONFIRMED)->count())->toBe($count);
+    expect(\App\Models\Invoice::where('customer_id', $customer->id)->count())->toBe($count);
+    expect((float) \App\Models\WarehouseInventory::where('warehouse_id', $warehouse->id)->sum('reserved_quantity'))->toBe((float) $count);
+    expect((float) $customer->refresh()->balance)->toBe(100.0 * $count);
+
+    $unbalanced = DB::table('journal_entry_lines')
+        ->selectRaw('journal_entry_header_id')->groupBy('journal_entry_header_id')
+        ->havingRaw('ROUND(SUM(debit) - SUM(credit), 2) != 0')->count();
+    expect($unbalanced)->toBe(0);
+})->group('load');
