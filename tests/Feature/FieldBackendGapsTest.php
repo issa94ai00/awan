@@ -107,7 +107,7 @@ it('exposes the arrival radius to the app', function () {
     Setting::set('field_arrival_radius_m', 150);
     [$user] = fbRep();
 
-    $this->actingAs($user, 'sanctum')->getJson('/api/v1/field/me')->assertOk()->assertJsonPath('data.settings.arrival_radius_m', 150);
+    $this->actingAs($user, 'sanctum')->getJson('/api/v1/field/me')->assertOk()->assertJsonPath('data.settings.arrival_radius_m', 150)->assertJsonPath('data.settings.arrival_strict', true);
 });
 
 it('answers session_revoked only for a token an admin revoked', function () {

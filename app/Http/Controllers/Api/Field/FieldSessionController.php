@@ -40,6 +40,7 @@ class FieldSessionController extends Controller
                 'settings' => [
                     'require_variant' => FieldOrderController::requiresVariant(),
                     'arrival_radius_m' => (int) \App\Models\Setting::get('field_arrival_radius_m', 0),
+                    'arrival_strict' => filter_var(\App\Models\Setting::get('field_arrival_strict', true), FILTER_VALIDATE_BOOLEAN),
                 ],
             ],
         ]);

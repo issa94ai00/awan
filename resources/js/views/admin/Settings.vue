@@ -344,6 +344,10 @@
                             <div class="field-help">{{ $t('fa_radius_help') }}</div>
                         </el-form-item>
                         <el-form-item>
+                            <el-switch v-model="form.field_arrival_strict" :active-text="$t('fa_strict_label')" />
+                            <div class="field-help">{{ $t('fa_strict_help') }}</div>
+                        </el-form-item>
+                        <el-form-item>
                             <el-switch v-model="form.field_require_variant" :active-text="$t('fa_variant_label')" />
                             <div class="field-help">{{ $t('fa_variant_help') }}</div>
                         </el-form-item>
@@ -1932,6 +1936,7 @@ const form = reactive({
     ...NUMBER_DEFAULTS,
     ...DOC_PREFIX_DEFAULTS,
     field_arrival_radius_m: 0,
+    field_arrival_strict: true,
     field_require_variant: false,
 });
 
@@ -2543,6 +2548,7 @@ const loadSettings = (settings) => {
         form[key] = settings[key] ? String(settings[key]) : DOC_PREFIX_DEFAULTS[key];
     });
     form.field_arrival_radius_m = Number(settings.field_arrival_radius_m) || 0;
+    form.field_arrival_strict = normalizeBoolean(settings.field_arrival_strict ?? '1');
     form.field_require_variant = normalizeBoolean(settings.field_require_variant ?? '0');
     takeSnapshot();
 };

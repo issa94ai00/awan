@@ -13,7 +13,7 @@ Generated from the live routes and controller validation rules by `php artisan f
 - `GET /field/me` returns `data.settings.require_variant`. When true (admin setting `field_require_variant`), every order and preview line for a product that has variants must send `product_variant_id`.
 - Rate limits: `POST /auth/login` is limited per account and address (a 429 carries `code: rate_limited`, `retry_after` seconds and a `Retry-After` header); every `/field/*` route is limited per signed-in user (240 per minute, sized for an offline-queue replay). On 429 wait `retry_after` and resend the same operation with the same `Idempotency-Key` — a 429 is never stored.
 - A 401 with `code: session_revoked` means an admin ended this phone's session (lost or stolen device): wipe local data and sign out. Any other 401 is an ordinary expired or invalid token.
-- `GET /field/me` also returns `data.settings.arrival_radius_m` (setting `field_arrival_radius_m`, 0 = off). When above 0, a check-in farther than that from the customer's saved location is refused with 422 `data.reason: too_far`.
+- `GET /field/me` also returns `data.settings.arrival_radius_m` (setting `field_arrival_radius_m`, 0 = off). When above 0, a check-in farther than that from the customer's saved location is refused with 422 `data.reason: too_far` — unless `data.settings.arrival_strict` is false (setting `field_arrival_strict`), in which case it is accepted and flagged `is_remote_checkin: true`. Every check-in with a known customer location stores `distance_m`.
 - Permission names below are Spatie permissions; admins bypass them.
 
 ## Endpoints
