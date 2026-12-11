@@ -144,6 +144,7 @@ class SettingsController extends Controller
             'settings.field_require_variant' => 'sometimes|boolean',
             // Metres a rep may be from the customer to check in; 0 turns the check off.
             'settings.field_arrival_radius_m' => 'sometimes|integer|min:0|max:100000',
+            'settings.field_arrival_strict' => 'sometimes|boolean',
             'settings.default_currency' => ['nullable', 'string', Rule::in($availableCurrencies)],
             'settings.default_language' => ['nullable', 'in:'.implode(',', $availableLanguages)],
             'settings.timezone' => ['nullable', 'in:'.implode(',', $availableTimezones)],

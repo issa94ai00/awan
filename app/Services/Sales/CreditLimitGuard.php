@@ -25,6 +25,12 @@ class CreditLimitGuard
         }
 
         $customer = Customer::find($customerId);
+        // A customer awaiting approval buys for cash only (FV-04): nothing may
+        // be left owing, and a manager's credit override does not lift it.
+        if ($customer && $customer->approval_status === 'pending_approval') {
+            return sprintf('العميل %s بانتظار موافقة المدير: البيع نقدي فقط حتى الاعتماد.', $customer->name);
+        }
+
         $limit = (float) ($customer?->credit_limit ?? 0);
         if (! $customer || $limit <= 0) {
             return null;

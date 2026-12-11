@@ -115,3 +115,25 @@ test('a back-office user without an employee record can sell to any customer', f
 
     ($this->order)($admin, ['customer_id' => $customer->id])->assertStatus(201);
 });
+
+test('a customer awaiting approval may order but is not invoiced on credit (FV-04)', function () {
+    $customer = Customer::create(['name' => 'عميل جديد', 'phone' => '+966577777777', 'employee_id' => $this->repEmployee->id, 'approval_status' => 'pending_approval']);
+
+    // Taking the order is allowed ...
+    ($this->order)($this->rep, ['customer_id' => $customer->id])->assertStatus(201);
+
+    // ... but confirming it would put the amount on account, which is refused.
+    $res = ($this->order)($this->rep, ['customer_id' => $customer->id, 'confirm' => true]);
+    expect($res->status())->toBeGreaterThanOrEqual(400);
+    expect(\App\Models\Invoice::where('customer_id', $customer->id)->exists())->toBeFalse();
+
+    $customer->update(['approval_status' => 'approved']);
+    ($this->order)($this->rep, ['customer_id' => $customer->id, 'confirm' => true])->assertStatus(201);
+    expect(\App\Models\Invoice::where('customer_id', $customer->id)->exists())->toBeTrue();
+});
+
+test('a rejected customer cannot be sold to', function () {
+    $customer = Customer::create(['name' => 'مرفوض', 'phone' => '+966588888888', 'employee_id' => $this->repEmployee->id, 'approval_status' => 'rejected']);
+
+    ($this->order)($this->rep, ['customer_id' => $customer->id])->assertStatus(422);
+});

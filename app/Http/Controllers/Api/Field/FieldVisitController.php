@@ -98,7 +98,8 @@ class FieldVisitController extends Controller
                 'check_in_at' => $v->check_in_at,
                 'check_out_at' => $v->check_out_at,
                 'duration_minutes' => ($v->check_in_at && $v->check_out_at) ? (int) $v->check_in_at->diffInMinutes($v->check_out_at) : null,
-                'distance_at_check_in_m' => $distance,
+                'distance_at_check_in_m' => $v->distance_m ?? $distance,
+                'is_remote_checkin' => (bool) $v->is_remote_checkin,
                 'battery_at_check_in' => $v->battery_at_check_in,
                 'outcome' => $v->outcome,
             ];
@@ -158,18 +159,25 @@ class FieldVisitController extends Controller
             return $this->fail('الزيارة بدأت أو انتهت بالفعل.', 422);
         }
 
-        // Optional strict mode (setting `field_arrival_radius_m`, 0 = off): the
-        // rep must be within the radius of the customer's saved location.
+        // Arrival check (`field_arrival_radius_m`, 0 = off). The distance is always
+        // recorded when the customer has a saved location. Beyond the radius the
+        // check-in is refused in strict mode (`field_arrival_strict`, default on)
+        // and otherwise accepted and flagged as a remote arrival (FV-02).
         $radius = (int) Setting::get('field_arrival_radius_m', 0);
         $customer = $v->customer;
-        if ($radius > 0 && $customer && $customer->latitude !== null && $customer->longitude !== null) {
-            $metres = self::distanceMetres((float) $data['latitude'], (float) $data['longitude'], (float) $customer->latitude, (float) $customer->longitude);
-            if ($metres > $radius) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'أنت بعيد عن موقع العميل. اقترب ضمن '.$radius.' متر لتسجيل الوصول.',
-                    'data' => ['reason' => 'too_far', 'distance_m' => (int) round($metres), 'radius_m' => $radius],
-                ], 422);
+        $metres = null;
+        $remote = false;
+        if ($customer && $customer->latitude !== null && $customer->longitude !== null) {
+            $metres = (int) round(self::distanceMetres((float) $data['latitude'], (float) $data['longitude'], (float) $customer->latitude, (float) $customer->longitude));
+            if ($radius > 0 && $metres > $radius) {
+                if ((bool) Setting::get('field_arrival_strict', true)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'أنت بعيد عن موقع العميل. اقترب ضمن '.$radius.' متر لتسجيل الوصول.',
+                        'data' => ['reason' => 'too_far', 'distance_m' => $metres, 'radius_m' => $radius],
+                    ], 422);
+                }
+                $remote = true;
             }
         }
 
@@ -181,6 +189,8 @@ class FieldVisitController extends Controller
             'check_in_lng' => $data['longitude'],
             'check_in_accuracy' => $data['accuracy'] ?? null,
             'battery_at_check_in' => $data['battery_level'] ?? null,
+            'distance_m' => $metres,
+            'is_remote_checkin' => $remote,
         ]);
 
         return response()->json(['success' => true, 'data' => $v->fresh()]);

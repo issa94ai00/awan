@@ -270,11 +270,11 @@ class FieldOrderController extends Controller
             $order = DB::transaction(function () use ($validated, $sourcedLines, $warehouseId, $scope, $request) {
                 $customer = $this->resolveCustomer($validated, $request->user());
 
-                // A customer a rep opened is not sellable until a manager approves.
-                if (in_array($customer->approval_status, ['pending_approval', 'rejected'], true)) {
-                    throw new RuntimeException($customer->approval_status === 'rejected'
-                        ? 'رُفض هذا العميل ولا يمكن البيع له.'
-                        : 'العميل بانتظار موافقة المدير ولا يمكن البيع له بعد.');
+                // A rejected customer is never sellable. One still awaiting a
+                // manager's approval may only buy for cash: the order is taken,
+                // but CreditLimitGuard refuses to invoice it on account.
+                if ($customer->approval_status === 'rejected') {
+                    throw new RuntimeException('رُفض هذا العميل ولا يمكن البيع له.');
                 }
 
                 [$lines, $subtotal] = $this->priceLines($sourcedLines);

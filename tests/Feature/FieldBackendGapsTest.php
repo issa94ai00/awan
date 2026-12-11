@@ -74,6 +74,27 @@ it('refuses a check-in outside the arrival radius and accepts one inside it', fu
     $this->actingAs($user, 'sanctum')->postJson("/api/v1/field/visits/{$visit->id}/check-in", ['latitude' => 34.7005, 'longitude' => 36.7000])->assertOk();
 });
 
+it('accepts a far check-in when strict mode is off and flags it remote (FV-02)', function () {
+    Setting::set('field_arrival_radius_m', 200);
+    Setting::set('field_arrival_strict', false);
+    [$user, $employee] = fbRep();
+    $visit = fbVisit($employee, [34.7000, 36.7000]);
+
+    $this->actingAs($user, 'sanctum')->postJson("/api/v1/field/visits/{$visit->id}/check-in", ['latitude' => 34.7100, 'longitude' => 36.7000])->assertOk();
+    $visit->refresh();
+    expect($visit->is_remote_checkin)->toBeTrue()->and($visit->distance_m)->toBeGreaterThan(200);
+});
+
+it('records the distance and no remote flag for an in-range check-in', function () {
+    Setting::set('field_arrival_radius_m', 200);
+    [$user, $employee] = fbRep();
+    $visit = fbVisit($employee, [34.7000, 36.7000]);
+
+    $this->actingAs($user, 'sanctum')->postJson("/api/v1/field/visits/{$visit->id}/check-in", ['latitude' => 34.7005, 'longitude' => 36.7000])->assertOk();
+    $visit->refresh();
+    expect($visit->is_remote_checkin)->toBeFalse()->and($visit->distance_m)->toBeLessThan(200);
+});
+
 it('does not enforce the radius for a customer with no saved location', function () {
     Setting::set('field_arrival_radius_m', 200);
     [$user, $employee] = fbRep();

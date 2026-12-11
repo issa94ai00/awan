@@ -15,7 +15,7 @@ class FieldVisit extends Model
 
     protected $fillable = [
         'employee_id', 'customer_id', 'route_id', 'planned_date', 'sequence', 'status',
-        'check_in_at', 'check_in_lat', 'check_in_lng', 'check_in_accuracy', 'device_check_in_at', 'battery_at_check_in',
+        'check_in_at', 'check_in_lat', 'check_in_lng', 'check_in_accuracy', 'device_check_in_at', 'battery_at_check_in', 'distance_m', 'is_remote_checkin',
         'check_out_at', 'check_out_lat', 'check_out_lng', 'device_check_out_at',
         'outcome', 'outcome_notes', 'created_by',
     ];
@@ -26,6 +26,7 @@ class FieldVisit extends Model
         'check_out_at' => 'datetime',
         'device_check_in_at' => 'datetime',
         'device_check_out_at' => 'datetime',
+        'is_remote_checkin' => 'boolean',
         'check_in_lat' => 'float',
         'check_in_lng' => 'float',
         'check_out_lat' => 'float',
