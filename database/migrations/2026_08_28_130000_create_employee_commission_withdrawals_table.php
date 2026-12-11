@@ -25,7 +25,7 @@ return new class extends Migration
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
 
-            $table->index(['employee_commission_id', 'withdrawn_at']);
+            $table->index(['employee_commission_id', 'withdrawn_at'], 'ecw_commission_withdrawn_idx');
         });
     }
 

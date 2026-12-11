@@ -195,7 +195,7 @@ test('recording payments at volume stays fast and keeps the ledger balanced', fu
 
     expect($avg)->toBeLessThan($budgetMs);
     expect((float) $customer->refresh()->balance)->toBe(0.0);
-    expect(DB::table('invoices')->where('customer_id', $customer->id)->sum('due_amount') + 0)->toBe(0);
+    expect((float) DB::table('invoices')->where('customer_id', $customer->id)->sum('due_amount'))->toBe(0.0);
     expect(DB::table('payments')->where('customer_id', $customer->id)->count())->toBe($count);
 
     expect(DB::table('journal_entry_headers')->where('posting_key', 'like', 'payment:%')->count())->toBe($count);
