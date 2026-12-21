@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Field;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use App\Models\DeliveryProof;
 use App\Models\Invoice;
 use App\Models\Payment;
@@ -40,6 +41,37 @@ class FieldCollectionController extends Controller
             ])->values();
 
         return response()->json(['success' => true, 'data' => $rows]);
+    }
+
+    /**
+     * The customer's standing, for the collector about to take a payment:
+     * balance, credit limit, what is still unpaid and the last payment.
+     * Read-only, behind the same `field.collect` permission as collecting.
+     */
+    public function account(Customer $customer): JsonResponse
+    {
+        $open = $customer->invoices()
+            ->whereNotIn('status', [Invoice::STATUS_CANCELLED])
+            ->get()
+            ->filter(fn (Invoice $i) => $i->outstanding() > 0.009);
+
+        $last = $customer->payments()->where('amount', '>', 0)->orderByDesc('payment_date')->orderByDesc('id')->first();
+
+        return response()->json(['success' => true, 'data' => [
+            'customer' => $customer->only(['id', 'name', 'phone']),
+            'balance' => round((float) $customer->balance, 2),
+            'credit_limit' => round((float) $customer->credit_limit, 2),
+            'remaining_credit' => round((float) $customer->remaining_credit, 2),
+            'over_credit_limit' => (float) $customer->credit_limit > 0
+                && (float) $customer->balance > (float) $customer->credit_limit,
+            'outstanding_total' => round($open->sum(fn (Invoice $i) => $i->outstanding()), 2),
+            'open_invoices_count' => $open->count(),
+            'overdue_invoices_count' => $open->filter(fn (Invoice $i) => $i->due_date && $i->due_date < now()->startOfDay())->count(),
+            'last_payment' => $last ? [
+                'amount' => round((float) $last->amount, 2),
+                'date' => optional($last->payment_date)->toDateString(),
+            ] : null,
+        ]]);
     }
 
     /** Records that the app printed an invoice, so reprints are visible to the office. */

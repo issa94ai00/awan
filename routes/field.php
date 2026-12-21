@@ -56,6 +56,7 @@ Route::post('/invoices/{invoice}/printed', [FieldCollectionController::class, 'p
 // ERP-25: collector and driver
 Route::middleware('permission:field.collect')->group(function () {
     Route::get('/collections/outstanding', [FieldCollectionController::class, 'outstanding'])->name('api.field.collections.outstanding');
+    Route::get('/collections/customers/{customer}/account', [FieldCollectionController::class, 'account'])->whereNumber('customer')->name('api.field.collections.account');
     Route::post('/collections', [FieldCollectionController::class, 'collect'])->name('api.field.collections.store');
 });
 Route::post('/orders/{salesOrder}/proof-of-delivery', [FieldCollectionController::class, 'proof'])->whereNumber('salesOrder')->middleware('permission:field.deliver')->name('api.field.orders.proof');
