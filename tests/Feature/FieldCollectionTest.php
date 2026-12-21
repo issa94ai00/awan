@@ -106,3 +106,36 @@ it('stores a delivery proof once and refuses a second one', function () {
     $this->actingAs($driver, 'sanctum')->post("/api/v1/field/orders/{$order->id}/proof-of-delivery", $body(), ['Accept' => 'application/json'])
         ->assertStatus(422);
 });
+
+it('shows the collector the customer account: unpaid total, overdue invoices, last payment', function () {
+    $invoice = fcInvoice(100);
+    $invoice->update(['due_date' => now()->subDays(3)->toDateString()]);
+    $user = fcAdmin();
+
+    $this->actingAs($user, 'sanctum')->postJson('/api/v1/field/collections', [
+        'invoice_id' => $invoice->id, 'amount' => 40, 'payment_method' => 'cash',
+    ])->assertCreated();
+
+    $this->actingAs($user, 'sanctum')
+        ->getJson("/api/v1/field/collections/customers/{$invoice->customer_id}/account")
+        ->assertOk()
+        ->assertJsonPath('data.customer.id', $invoice->customer_id)
+        ->assertJsonPath('data.outstanding_total', 60)
+        ->assertJsonPath('data.open_invoices_count', 1)
+        ->assertJsonPath('data.overdue_invoices_count', 1)
+        ->assertJsonPath('data.last_payment.amount', 40);
+});
+
+it('keeps the customer account behind the collector permission', function () {
+    $invoice = fcInvoice();
+
+    $this->actingAs(User::factory()->create(), 'sanctum')
+        ->getJson("/api/v1/field/collections/customers/{$invoice->customer_id}/account")
+        ->assertForbidden();
+});
+
+it('answers 404 for a customer that does not exist', function () {
+    $this->actingAs(fcAdmin(), 'sanctum')
+        ->getJson('/api/v1/field/collections/customers/999999/account')
+        ->assertNotFound();
+});
