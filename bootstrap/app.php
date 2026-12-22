@@ -63,6 +63,32 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Every API error carries a stable `code` and the `success` flag of the
+        // envelope, so the app can branch without parsing message text. Responses
+        // that already set their own code (session_revoked) are left as they are.
+        $exceptions->respond(function (\Symfony\Component\HttpFoundation\Response $response, \Throwable $e, \Illuminate\Http\Request $request) {
+            if (! $request->is('api/*') || ! $response instanceof \Illuminate\Http\JsonResponse) {
+                return $response;
+            }
+            // A plain 401 stays code-less: the app tells `session_revoked` apart by
+            // the presence of a code, so an ordinary expired token must not get one.
+            if ($response->getStatusCode() === 401) {
+                return $response;
+            }
+            $body = $response->getData(true);
+            if (! is_array($body) || array_key_exists('code', $body)) {
+                return $response;
+            }
+            // Existing keys win; only missing ones are added.
+            $body = $body + [
+                'success' => false,
+                'code' => \App\Support\ApiErrorCode::forStatus($response->getStatusCode()),
+            ];
+            $response->setData($body);
+
+            return $response;
+        });
+
         // A token an admin revoked ("revoke sessions" on the team screen) answers
         // 401 `session_revoked`, so the field app can wipe a lost phone's data.
         // Every other missing/expired token keeps the framework's plain 401.

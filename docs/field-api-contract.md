@@ -40,6 +40,12 @@ Permission: `field.approvals.manage`
 
 Handler: `FieldApprovalController::pending`
 
+### `GET /field/collections/customers/{customer}/account`
+
+Permission: `field.collect`
+
+Handler: `FieldCollectionController::account`
+
 ### `GET /field/collections/outstanding`
 
 Permission: `field.collect`
