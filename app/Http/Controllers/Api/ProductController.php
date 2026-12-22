@@ -309,6 +309,15 @@ class ProductController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = $this->baseQuery($request);
+
+        // Delta sync re-fetches just the products that changed (see
+        // CatalogChangesController). At most 100 ids per request.
+        if ($request->filled('ids')) {
+            $ids = array_slice(array_values(array_unique(array_filter(
+                array_map('intval', explode(',', (string) $request->query('ids'))),
+            ))), 0, 100);
+            $query->whereIn('products.id', $ids ?: [0]);
+        }
         $expand = $this->expandsVariants($request);
         // `products` has no sale_price column (the resource's sale fields are
         // always empty), so sorting by it was a 500 — sort by the list price.

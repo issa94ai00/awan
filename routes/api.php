@@ -233,6 +233,7 @@ Route::prefix('v1')->middleware('web')->group(function () {
     
     // Products
     Route::get('/products', [ProductController::class, 'index'])->name('api.products.index');
+    Route::get('/catalog/changes', [\App\Http\Controllers\Api\CatalogChangesController::class, 'index'])->name('api.catalog.changes');
     Route::get('/products/{product}', [ProductController::class, 'show'])->name('api.products.show');
     Route::get('/products/{product}/related', [ProductController::class, 'related'])->name('api.products.related');
     Route::get('/product-variants/{variant}', [ProductVariantController::class, 'show'])->name('api.product-variants.show');
