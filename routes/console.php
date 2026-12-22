@@ -22,6 +22,9 @@ Schedule::command('db:backup')
 // Location trail retention (ERP-22).
 Schedule::command('field:prune-locations')->dailyAt('04:30');
 
+// Catalogue change log retention (delta sync).
+Schedule::command('catalog:prune-revisions')->dailyAt('04:45');
+
 /*
 |--------------------------------------------------------------------------
 | The monthly accounting run

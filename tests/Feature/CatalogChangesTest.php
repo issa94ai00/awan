@@ -120,3 +120,16 @@ it('asks for a full download when the change log was pruned past the app revisio
     expect(changes($oldest - 5)['reset'])->toBeTrue()
         ->and(changes($head - 1)['reset'])->toBeFalse();
 });
+
+it('prunes change-log rows older than the retention window and keeps recent ones', function () {
+    $product = Product::factory()->create();
+    $product->update(['price' => 1]);
+    $old = (int) DB::table('catalog_revisions')->min('id');
+    DB::table('catalog_revisions')->where('id', $old)->update(['created_at' => now()->subDays(40)]);
+    $recent = (int) DB::table('catalog_revisions')->max('id');
+
+    $this->artisan('catalog:prune-revisions')->assertSuccessful();
+
+    expect(DB::table('catalog_revisions')->where('id', $old)->exists())->toBeFalse()
+        ->and(DB::table('catalog_revisions')->where('id', $recent)->exists())->toBeTrue();
+});
