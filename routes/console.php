@@ -97,3 +97,6 @@ Schedule::call(fn () => app(\App\Services\NotificationService::class)->deleteOld
 Schedule::command('diagnostics:run')
     ->dailyAt('03:30')
     ->withoutOverlapping();
+
+// Daily ops health check; findings are written to the application log only.
+Schedule::command('ops:health-check')->dailyAt('07:00');

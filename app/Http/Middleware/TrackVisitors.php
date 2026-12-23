@@ -47,7 +47,8 @@ class TrackVisitors
         Visitor::create([
             'ip_address' => $ipAddress,
             'user_agent' => $userAgent,
-            'page_url' => $request->fullUrl(),
+            // visitors.page_url is varchar(255); longer URLs were refused by MySQL.
+            'page_url' => mb_substr($request->fullUrl(), 0, 255),
             'referrer' => $request->header('referer'),
             'country' => $this->getCountryFromIP($ipAddress),
             'city' => null, // Would require geolocation service

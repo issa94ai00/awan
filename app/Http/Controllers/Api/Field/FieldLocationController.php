@@ -7,6 +7,7 @@ use App\Models\FieldLocationPing;
 use App\Services\AuditService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 /**
  * The location trail (ERP-22): stored only after the employee has consented,
@@ -48,14 +49,22 @@ class FieldLocationController extends Controller
         }
 
         $now = now();
-        FieldLocationPing::insert(collect($data['points'])->map(fn ($p) => [
-            'employee_id' => $employee->id,
-            'latitude' => $p['latitude'],
-            'longitude' => $p['longitude'],
-            'accuracy' => $p['accuracy'] ?? null,
-            'recorded_at' => $now,
-            'device_recorded_at' => $p['recorded_at'] ?? $request->attributes->get('device_time'),
-        ])->all());
+        FieldLocationPing::insert(collect($data['points'])->map(function ($p) use ($employee, $now, $request) {
+            // The app sends ISO-8601 in UTC ("...Z"); MySQL only takes the local
+            // format, so convert to the app timezone before storing.
+            $deviceAt = isset($p['recorded_at'])
+                ? Carbon::parse($p['recorded_at'])->setTimezone(config('app.timezone'))
+                : $request->attributes->get('device_time');
+
+            return [
+                'employee_id' => $employee->id,
+                'latitude' => $p['latitude'],
+                'longitude' => $p['longitude'],
+                'accuracy' => $p['accuracy'] ?? null,
+                'recorded_at' => $now,
+                'device_recorded_at' => $deviceAt?->format('Y-m-d H:i:s'),
+            ];
+        })->all());
 
         return response()->json(['success' => true, 'data' => ['stored' => count($data['points'])]], 201);
     }
