@@ -193,6 +193,9 @@ class CycleCount extends Model
                         'reason' => 'تسوية جرد دوري رقم ' . $this->count_number,
                         'unit_cost' => (float) ($item->unit_cost ?? 0),
                         'bin_id' => $item->bin_id,
+                        // A variant's shortfall draws its own layers, and a
+                        // surplus opens a layer at that variant's cost.
+                        'cost_variant_id' => $item->product_variant_id,
                         'created_by' => $userId,
                     ]
                 );

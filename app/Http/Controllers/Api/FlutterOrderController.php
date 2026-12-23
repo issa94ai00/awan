@@ -97,6 +97,7 @@ class FlutterOrderController extends Controller
                 OrderItem::create([
                     'order_id' => $order->id,
                     'product_id' => $cartItem->product_id,
+                    'product_variant_id' => $cartItem->product_variant_id,
                     'product_title' => $cartItem->product->name,
                     'product_image' => $cartItem->product->image_main,
                     'product_brand' => $cartItem->product->sku ?? '',
@@ -120,6 +121,7 @@ class FlutterOrderController extends Controller
                         'source' => 'mobile_order',
                         'reference' => (string) $order->id,
                         'reason' => 'طلب تطبيق #' . $order->id,
+                        'cost_variant_id' => $cartItem->product_variant_id,
                         // The order is already committed; a shortfall is recorded
                         // rather than allowed to fail the checkout.
                         'allow_negative' => true,
@@ -188,6 +190,7 @@ class FlutterOrderController extends Controller
                     'source' => 'mobile_order',
                     'reference' => (string) $order->id,
                     'reason' => 'إلغاء طلب تطبيق #' . $order->id,
+                    'cost_variant_id' => $item->product_variant_id,
                 ]
             );
         }
