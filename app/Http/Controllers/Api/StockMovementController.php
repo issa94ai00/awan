@@ -79,6 +79,9 @@ class StockMovementController extends Controller
     {
         $validated = $request->validate([
             'product_id' => 'required|exists:products,id',
+            // Optional: the variant whose cost layers this movement draws from
+            // or opens. Must belong to the product.
+            'product_variant_id' => ['nullable', \Illuminate\Validation\Rule::exists('product_variants', 'id')->where('product_id', $request->input('product_id'))],
             'warehouse_id' => 'nullable|exists:warehouses,id',
             'movement_type' => 'required|string|in:in,out,adjustment',
             // An adjustment is signed — a stock count that finds fewer units
@@ -199,6 +202,7 @@ class StockMovementController extends Controller
             'reason' => $validated['notes'] ?? null,
             'unit_cost' => $validated['unit_cost'] ?? 0,
             'condition' => $validated['condition'] ?? InventoryService::CONDITION_AVAILABLE,
+            'cost_variant_id' => $validated['product_variant_id'] ?? null,
             'created_by' => auth()->id(),
         ];
     }

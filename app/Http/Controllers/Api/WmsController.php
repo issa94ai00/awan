@@ -680,6 +680,8 @@ class WmsController extends Controller
             'product_id' => 'required|exists:products,id',
             'warehouse_id' => 'required|exists:warehouses,id',
             'movement_type' => 'required|in:in,out,adjustment,transfer',
+            // Optional: the variant whose cost layers this movement uses (must belong to the product).
+            'product_variant_id' => ['nullable', \Illuminate\Validation\Rule::exists('product_variants', 'id')->where('product_id', $request->input('product_id'))],
             // A transfer with no destination is indistinguishable from a
             // plain issue — the stock would leave the source warehouse and
             // never be recorded anywhere else. Required, distinct from the
@@ -703,6 +705,7 @@ class WmsController extends Controller
             'source' => 'wms',
             'reason' => $request->notes,
             'unit_cost' => $request->unit_cost ?? 0,
+            'cost_variant_id' => $request->product_variant_id ?: null,
             'created_by' => auth()->id(),
         ];
 
