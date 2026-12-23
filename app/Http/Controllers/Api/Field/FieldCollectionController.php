@@ -29,6 +29,7 @@ class FieldCollectionController extends Controller
         $rows = Invoice::with('customer:id,name,phone')
             ->whereNotIn('status', [Invoice::STATUS_CANCELLED])
             ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', $request->customer_id))
+            ->when($this->isRepScoped($request->user()), fn ($q) => $q->whereIn('customer_id', $this->servedCustomerIds($request->user())))
             ->orderBy('due_date')->limit(200)->get()
             ->filter(fn (Invoice $i) => $i->outstanding() > 0.009)
             ->map(fn (Invoice $i) => [
@@ -48,8 +49,16 @@ class FieldCollectionController extends Controller
      * balance, credit limit, what is still unpaid and the last payment.
      * Read-only, behind the same `field.collect` permission as collecting.
      */
-    public function account(Customer $customer): JsonResponse
+    public function account(Request $request, Customer $customer): JsonResponse
     {
+        if (! $request->user()->servesCustomer($customer->id) && $this->isRepScoped($request->user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'هذا العميل غير مسند إليك.',
+                'data' => null,
+            ], 403);
+        }
+
         $open = $customer->invoices()
             ->whereNotIn('status', [Invoice::STATUS_CANCELLED])
             ->get()
@@ -72,6 +81,28 @@ class FieldCollectionController extends Controller
                 'date' => optional($last->payment_date)->toDateString(),
             ] : null,
         ]]);
+    }
+
+    /**
+     * A sales rep sees only the customers they serve (ERP-16..18). Collectors,
+     * drivers and cashiers handle the whole customer book, so they are not
+     * scoped even when they also hold an employee record.
+     */
+    private function isRepScoped($user): bool
+    {
+        return $user->isSalesScoped() && ! $user->hasAnyRole(['collector', 'driver', 'cashier']);
+    }
+
+    /** @return array<int,int> */
+    private function servedCustomerIds($user): array
+    {
+        $employeeId = $user->employee?->id;
+
+        if (! $employeeId) {
+            return [];
+        }
+
+        return Customer::servedBy($employeeId)->pluck('customers.id')->map(fn ($id) => (int) $id)->all();
     }
 
     /** Records that the app printed an invoice, so reprints are visible to the office. */
