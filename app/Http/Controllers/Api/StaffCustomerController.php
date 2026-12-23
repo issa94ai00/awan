@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Employee;
+use App\Rules\PhoneNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -57,7 +58,7 @@ class StaffCustomerController extends Controller
 
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
-            'phone' => 'required|string|max:20|unique:customers,phone',
+            'phone' => ['required', 'string', 'max:20', new PhoneNumber, 'unique:customers,phone'],
             'email' => 'nullable|email|max:255|unique:customers,email',
             'company' => 'nullable|string|max:255',
             'address' => 'nullable|string|max:500',
@@ -171,7 +172,7 @@ class StaffCustomerController extends Controller
 
         $validator = Validator::make($request->all(), [
             'name' => 'sometimes|required|string|max:255',
-            'phone' => 'sometimes|required|string|max:20|unique:customers,phone,' . $id,
+            'phone' => ['sometimes', 'required', 'string', 'max:20', new PhoneNumber, 'unique:customers,phone,' . $id],
             'email' => 'nullable|email|max:255|unique:customers,email,' . $id,
             'company' => 'nullable|string|max:255',
             'address' => 'nullable|string|max:500',
