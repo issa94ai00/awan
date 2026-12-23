@@ -70,30 +70,6 @@ class ProductBatch extends Model
         return $this->expiry_date->lte(now()->addDays($days)) && !$this->isExpired();
     }
 
-    public function reserve($quantity): bool
-    {
-        if ($this->available_quantity < $quantity) {
-            return false;
-        }
-
-        $this->quantity_reserved += $quantity;
-        $this->status = self::STATUS_RESERVED;
-        $this->save();
-
-        return true;
-    }
-
-    public function release($quantity): void
-    {
-        $this->quantity_reserved = max(0, $this->quantity_reserved - $quantity);
-        
-        if ($this->quantity_reserved === 0) {
-            $this->status = self::STATUS_AVAILABLE;
-        }
-        
-        $this->save();
-    }
-
     public function scopeAvailable($query)
     {
         return $query->where('status', self::STATUS_AVAILABLE)

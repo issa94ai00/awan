@@ -314,43 +314,6 @@ class EnhancedInventoryController extends Controller
         }
     }
 
-    public function allocateInventory(Request $request)
-    {
-        $request->validate([
-            'product_id' => 'required|exists:products,id',
-            'warehouse_id' => 'required|exists:warehouses,id',
-            'quantity' => 'required|integer|min:1',
-            'product_variant_id' => 'nullable|exists:product_variants,id',
-        ]);
-
-        $productId = $request->product_id;
-        $warehouseId = $request->warehouse_id;
-        $quantity = $request->quantity;
-        $variantId = $request->product_variant_id;
-
-        // Check availability
-        if (!$this->allocationService->checkAvailability($productId, $quantity, $warehouseId, $variantId)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'المخزون غير كافي',
-                'data' => null,
-            ], 422);
-        }
-
-        // Allocate inventory
-        try {
-            $allocations = $this->allocationService->allocate($productId, $quantity, $warehouseId, $variantId);
-        } catch (\RuntimeException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage(), 'data' => null], 422);
-        }
-
-        return response()->json([
-            'success' => true,
-            'message' => 'تم تخصيص المخزون بنجاح',
-            'data' => $allocations,
-        ]);
-    }
-
     public function checkAvailability(Request $request)
     {
         $request->validate([

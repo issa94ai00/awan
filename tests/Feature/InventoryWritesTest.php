@@ -83,33 +83,6 @@ test('check-availability reports availability without changing stock', function 
     expect((int) invRow($this->product->id, $this->wh->id)->quantity)->toBe(10);
 });
 
-test('allocate FIFO takes oldest batch first and refuses when stock is short', function () {
-    $this->actingAs($this->admin);
-    foreach ([['B-OLD', 5], ['B-NEW', 5]] as [$num, $qty]) {
-        $this->postJson('/api/v1/inventory/batches', [
-            'product_id' => $this->product->id, 'warehouse_id' => $this->wh->id, 'batch_number' => $num,
-            'quantity' => $qty, 'expiry_date' => now()->addYear()->toDateString(), 'unit_cost' => 10,
-        ])->assertCreated();
-    }
-    ProductBatch::where('batch_number', 'B-OLD')->update(['created_at' => now()->subDays(5)]);
-
-    $res = $this->postJson('/api/v1/inventory/allocate', [
-        'product_id' => $this->product->id, 'warehouse_id' => $this->wh->id, 'quantity' => 7,
-    ])->assertOk()->assertJsonPath('success', true);
-
-    $data = collect($res->json('data'))->values();
-    expect($data->sum('quantity'))->toBe(7);
-    expect($data->first()['batch_number'])->toBe('B-OLD')->and($data->first()['quantity'])->toBe(5);
-    expect(ProductBatch::where('batch_number', 'B-OLD')->value('quantity_reserved'))->toBe(5);
-    expect(ProductBatch::where('batch_number', 'B-NEW')->value('quantity_reserved'))->toBe(2);
-
-    // more than is on hand: 422, no further reservation
-    $this->postJson('/api/v1/inventory/allocate', [
-        'product_id' => $this->product->id, 'warehouse_id' => $this->wh->id, 'quantity' => 500,
-    ])->assertStatus(422)->assertJsonPath('success', false);
-    expect(ProductBatch::where('batch_number', 'B-NEW')->value('quantity_reserved'))->toBe(2);
-});
-
 test('reserve and release move reserved_quantity and refuse the impossible', function () {
     invStock($this);
     // product_variant_id is optional: omitting it must work.

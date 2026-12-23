@@ -8,156 +8,6 @@ use Illuminate\Support\Collection;
 
 class InventoryAllocationService
 {
-    /**
-     * Allocate inventory using FIFO (First In First Out)
-     */
-    public function allocateFIFO(int $productId, int $quantity, int $warehouseId, ?int $variantId = null): Collection
-    {
-        $allocations = collect();
-        $remainingQuantity = $quantity;
-
-        // Get available batches ordered by creation date (oldest first)
-        $batches = ProductBatch::byProduct($productId)
-            ->byWarehouse($warehouseId)
-            ->available()
-            ->orderBy('created_at', 'asc')
-            ->get();
-
-        foreach ($batches as $batch) {
-            if ($remainingQuantity <= 0) {
-                break;
-            }
-
-            $availableQuantity = $batch->available_quantity;
-            $allocateQuantity = min($availableQuantity, $remainingQuantity);
-
-            if ($allocateQuantity > 0) {
-                $allocations->push([
-                    'batch_id' => $batch->id,
-                    'batch_number' => $batch->batch_number,
-                    'quantity' => $allocateQuantity,
-                    'unit_cost' => $batch->unit_cost,
-                    'expiry_date' => $batch->expiry_date,
-                ]);
-
-                $batch->reserve($allocateQuantity);
-                $remainingQuantity -= $allocateQuantity;
-            }
-        }
-
-        return $allocations;
-    }
-
-    /**
-     * Allocate inventory using FEFO (First Expired First Out)
-     */
-    public function allocateFEFO(int $productId, int $quantity, int $warehouseId, ?int $variantId = null): Collection
-    {
-        $allocations = collect();
-        $remainingQuantity = $quantity;
-
-        // Get available batches ordered by expiry date (expiring first)
-        $batches = ProductBatch::byProduct($productId)
-            ->byWarehouse($warehouseId)
-            ->available()
-            ->orderBy('expiry_date', 'asc')
-            ->get();
-
-        foreach ($batches as $batch) {
-            if ($remainingQuantity <= 0) {
-                break;
-            }
-
-            $availableQuantity = $batch->available_quantity;
-            $allocateQuantity = min($availableQuantity, $remainingQuantity);
-
-            if ($allocateQuantity > 0) {
-                $allocations->push([
-                    'batch_id' => $batch->id,
-                    'batch_number' => $batch->batch_number,
-                    'quantity' => $allocateQuantity,
-                    'unit_cost' => $batch->unit_cost,
-                    'expiry_date' => $batch->expiry_date,
-                ]);
-
-                $batch->reserve($allocateQuantity);
-                $remainingQuantity -= $allocateQuantity;
-            }
-        }
-
-        return $allocations;
-    }
-
-    /**
-     * Allocate inventory using LIFO (Last In First Out)
-     */
-    public function allocateLIFO(int $productId, int $quantity, int $warehouseId, ?int $variantId = null): Collection
-    {
-        $allocations = collect();
-        $remainingQuantity = $quantity;
-
-        // Get available batches ordered by creation date (newest first)
-        $batches = ProductBatch::byProduct($productId)
-            ->byWarehouse($warehouseId)
-            ->available()
-            ->orderBy('created_at', 'desc')
-            ->get();
-
-        foreach ($batches as $batch) {
-            if ($remainingQuantity <= 0) {
-                break;
-            }
-
-            $availableQuantity = $batch->available_quantity;
-            $allocateQuantity = min($availableQuantity, $remainingQuantity);
-
-            if ($allocateQuantity > 0) {
-                $allocations->push([
-                    'batch_id' => $batch->id,
-                    'batch_number' => $batch->batch_number,
-                    'quantity' => $allocateQuantity,
-                    'unit_cost' => $batch->unit_cost,
-                    'expiry_date' => $batch->expiry_date,
-                ]);
-
-                $batch->reserve($allocateQuantity);
-                $remainingQuantity -= $allocateQuantity;
-            }
-        }
-
-        return $allocations;
-    }
-
-    /**
-     * Allocate inventory based on warehouse inventory cost basis setting
-     */
-    public function allocate(int $productId, int $quantity, int $warehouseId, ?int $variantId = null): Collection
-    {
-        $inventory = WarehouseInventory::where('product_id', $productId)
-            ->where('warehouse_id', $warehouseId)
-            ->when($variantId, fn($q) => $q->where('product_variant_id', $variantId))
-            ->first();
-
-        $costBasis = $inventory->cost_basis ?? WarehouseInventory::COST_BASIS_FIFO;
-
-        // One reservation, two books: the batch hold and the warehouse-level
-        // hold (`reserved_quantity`, which every availability figure reads) are
-        // written together or not at all, so the two systems cannot drift.
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($costBasis, $productId, $quantity, $warehouseId, $variantId) {
-            $allocations = match($costBasis) {
-                WarehouseInventory::COST_BASIS_FEFO => $this->allocateFEFO($productId, $quantity, $warehouseId, $variantId),
-                WarehouseInventory::COST_BASIS_LIFO => $this->allocateLIFO($productId, $quantity, $warehouseId, $variantId),
-                default => $this->allocateFIFO($productId, $quantity, $warehouseId, $variantId),
-            };
-
-            $held = (int) $allocations->sum('quantity');
-            if ($held > 0 && ! app(\App\Services\Inventory\InventoryService::class)->reserve($productId, $held, $warehouseId, $variantId)) {
-                throw new \RuntimeException('المخزون غير كافٍ للحجز في المستودع.');
-            }
-
-            return $allocations;
-        });
-    }
 
     /**
      * Allocate specific serial numbers
@@ -191,37 +41,15 @@ class InventoryAllocationService
      */
     public function releaseAllocation(array $allocations): void
     {
-        // `allocate()` takes a batch hold and a warehouse-level hold together,
-        // so both come off together: the batch holds here, and one warehouse
-        // release per product/warehouse/variant for the batch quantity freed.
-        $freed = [];
-
+        // Only serial reservations come through here. Order holds are
+        // warehouse-level and are released by the order workflow.
         foreach ($allocations as $allocation) {
-            if (isset($allocation['batch_id'])) {
-                $batch = \App\Models\ProductBatch::find($allocation['batch_id']);
-                if ($batch) {
-                    $before = (int) $batch->quantity_reserved;
-                    $batch->release($allocation['quantity']);
-                    $released = $before - (int) $batch->quantity_reserved;
-                    if ($released > 0) {
-                        $key = $batch->product_id . ':' . $batch->warehouse_id . ':' . ($batch->product_variant_id ?? 0);
-                        $freed[$key] = ($freed[$key] ?? 0) + $released;
-                    }
-                }
-            }
-
             if (isset($allocation['serial_id'])) {
                 $serial = \App\Models\ProductSerialNumber::find($allocation['serial_id']);
                 if ($serial) {
                     $serial->releaseReservation();
                 }
             }
-        }
-
-        foreach ($freed as $key => $quantity) {
-            [$productId, $warehouseId, $variantId] = array_map('intval', explode(':', $key));
-            app(\App\Services\Inventory\InventoryService::class)
-                ->release($productId, $quantity, $warehouseId, $variantId ?: null);
         }
     }
 

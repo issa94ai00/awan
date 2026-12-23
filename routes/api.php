@@ -927,7 +927,6 @@ Route::prefix('v1')->middleware('web')->group(function () {
         Route::post('/inventory/batches', [EnhancedInventoryController::class, 'createBatch'])->name('api.inventory.batches.create');
         Route::get('/inventory/serial-numbers', [EnhancedInventoryController::class, 'getSerialNumbers'])->name('api.inventory.serial-numbers');
         Route::post('/inventory/serial-numbers', [EnhancedInventoryController::class, 'createSerialNumbers'])->name('api.inventory.serial-numbers.create');
-        Route::post('/inventory/allocate', [EnhancedInventoryController::class, 'allocateInventory'])->name('api.inventory.allocate');
         Route::post('/inventory/check-availability', [EnhancedInventoryController::class, 'checkAvailability'])->name('api.inventory.check-availability');
         Route::post('/inventory/update-reorder-points', [EnhancedInventoryController::class, 'updateReorderPoints'])->name('api.inventory.update-reorder-points');
 
