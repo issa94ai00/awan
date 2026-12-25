@@ -81,9 +81,32 @@ window.addEventListener('auth:unauthorized', () => {
     }
 });
 
-// Initialize authentication (fetch user if token exists) before mounting
+// Initialize authentication (fetch user if token exists) before mounting.
+// In demo mode (VITE_DEMO_MODE=true) the app silently signs in with the
+// read-only demo account so the dashboard can be shown without the login page.
+// The demo user holds only *.view permissions, so every write is refused
+// server-side. Never enable this flag on the real production build.
 const auth = useAuthStore();
-auth.init()
+
+async function bootstrapAuth() {
+    if (import.meta.env.VITE_DEMO_MODE === 'true' && !auth.token) {
+        try {
+            await auth.login({
+                email: import.meta.env.VITE_DEMO_EMAIL || 'demo@bahsas.demo',
+                password: import.meta.env.VITE_DEMO_PASSWORD || 'demo1234',
+            });
+            if (router.currentRoute.value.path === '/login') {
+                router.replace('/admin/dashboard');
+            }
+            return;
+        } catch (err) {
+            console.warn('Demo auto-login failed:', err);
+        }
+    }
+    await auth.init();
+}
+
+bootstrapAuth()
     .catch((err) => {
         console.warn('Auth initialization skipped/failed:', err);
     })

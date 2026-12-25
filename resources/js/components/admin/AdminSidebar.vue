@@ -4,13 +4,13 @@
             <div class="brand">
                 <div class="brand-mark">
                     <span class="brand-mark-glow"></span>
-                    <el-icon :size="17"><Box /></el-icon>
+                    <span class="brand-letter">ب</span>
                 </div>
                 <div v-if="!isCollapsed" class="brand-text">
-                    <span class="brand-name">{{ siteName }}</span>
+                    <span class="brand-name">مجموعة بحصاص التجارية</span>
                     <span class="brand-tag">
                         <span class="brand-dot"></span>
-                        ERP Suite
+                        BAHSAS · ADMIN
                     </span>
                 </div>
             </div>
@@ -210,7 +210,7 @@ import { pagePermissionFor } from '@/config/pagePermissions';
 import {
     Box, Fold, Expand, Close, Odometer, ShoppingCart, ArrowDown, Setting,
     ShoppingBag, Coin, UserFilled, ChatDotRound, Tools, DataAnalysis, Monitor,
-    ChatLineRound, View, Refresh, Bell, Location, Cpu, Search
+    ChatLineRound, View, Refresh, Bell, Location, Cpu, Search, Reading
 } from '@element-plus/icons-vue';
 
 const { t, locale } = useI18n();
@@ -252,6 +252,7 @@ const menu = [
         labelKey: 'nav_label_main',
         items: [
             { key: 'dashboard', labelKey: 'dashboard', path: '/admin/dashboard', icon: Odometer },
+            { key: 'documentation', labelKey: 'documentation', path: '/admin/docs', icon: Reading },
         ],
     },
     {
@@ -710,18 +711,18 @@ const userInitials = computed(() => {
 
 <style scoped>
 .admin-sidebar {
-    --sb-accent: #2dd4bf;
-    --sb-accent-2: #67e8f9;
-    --sb-accent-soft: rgba(45, 212, 191, 0.14);
-    --sb-accent-border: rgba(45, 212, 191, 0.32);
-    --sb-glow: rgba(45, 212, 191, 0.35);
+    --sb-accent: #F97316;
+    --sb-accent-2: #FDBA74;
+    --sb-accent-soft: rgba(249, 115, 22, 0.14);
+    --sb-accent-border: rgba(249, 115, 22, 0.32);
+    --sb-glow: rgba(249, 115, 22, 0.35);
     --sb-text: rgba(203, 213, 225, 0.68);
     --sb-text-strong: rgba(241, 245, 249, 0.94);
 
     width: 268px;
     background:
-        radial-gradient(120% 45% at 50% -8%, rgba(45, 212, 191, 0.10), transparent 60%),
-        radial-gradient(90% 40% at 0% 110%, rgba(129, 140, 248, 0.07), transparent 60%),
+        radial-gradient(120% 45% at 50% -8%, rgba(249, 115, 22, 0.10), transparent 60%),
+        radial-gradient(90% 40% at 0% 110%, rgba(249, 115, 22, 0.05), transparent 60%),
         linear-gradient(180deg, #0a0f1e 0%, #0d1526 50%, #0f1a2e 100%);
     color: var(--sb-text);
     position: fixed;
@@ -789,11 +790,18 @@ const userInitials = computed(() => {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(135deg, #0d9488 0%, #0891b2 100%);
-    color: #ecfeff;
+    background: linear-gradient(135deg, #F97316 0%, #EA580C 100%);
+    color: #ffffff;
     box-shadow: 0 6px 18px -4px var(--sb-glow), inset 0 1px 0 rgba(255, 255, 255, 0.25);
     border: 1px solid rgba(255, 255, 255, 0.14);
     transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.brand-letter {
+    position: relative;
+    font-weight: 800;
+    font-size: 1.15rem;
+    line-height: 1;
 }
 
 .brand:hover .brand-mark {
@@ -1513,8 +1521,8 @@ const userInitials = computed(() => {
 }
 
 .sidebar-flyout .flyout-link.active {
-    color: #2dd4bf;
-    background: rgba(45, 212, 191, 0.14);
+    color: #F97316;
+    background: rgba(249, 115, 22, 0.14);
     font-weight: 700;
 }
 
@@ -1529,7 +1537,7 @@ const userInitials = computed(() => {
 
 .sidebar-flyout .flyout-link.active .flyout-dot,
 .sidebar-flyout .flyout-link:hover .flyout-dot {
-    background: #2dd4bf;
-    box-shadow: 0 0 6px rgba(45, 212, 191, 0.5);
+    background: #F97316;
+    box-shadow: 0 0 6px rgba(249, 115, 22, 0.5);
 }
 </style>

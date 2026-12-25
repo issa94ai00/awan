@@ -52,37 +52,28 @@ Route::get('/lang/{locale}', function ($locale) {
     return redirect()->back();
 })->name('lang.switch');
 
-// Public Routes
-Route::get('/', [PublicPageController::class, 'home'])->name('home');
-Route::get('/vision', [PublicPageController::class, 'vision'])->name('vision');
-Route::get('/about', [PublicPageController::class, 'about'])->name('about');
-Route::get('/contact', [PublicPageController::class, 'contact'])->name('contact');
-
-Route::post('/contact', function () {
-    // Handle contact form submission
-    return redirect()->route('contact')->with('success', 'تم إرسال رسالتك بنجاح، سنتواصل معك قريباً.');
-})->name('contact.store');
-
-Route::get('/inquiry', [PublicPageController::class, 'inquiry'])->name('inquiry.create');
-Route::post('/inquiry', [HomeController::class, 'storeInquiry'])->name('inquiry.store');
-
-// Purchase Request Page
-Route::get('/purchase-request', [PublicPageController::class, 'purchaseRequest'])->name('purchase-request.create');
-Route::get('/customer-orders', [PublicPageController::class, 'customerOrders'])->name('customer-orders');
-Route::get('/featured-products', [PublicPageController::class, 'featuredProducts'])->name('featured.products');
-Route::get('/special-offers', [PublicPageController::class, 'specialOffers'])->name('special-offers');
-Route::get('/products', [PublicPageController::class, 'products'])->name('products.index');
-Route::get('/categories', [PublicPageController::class, 'categories'])->name('categories.index');
-Route::get('/category/{category}', [PublicPageController::class, 'categoryShow'])->name('category.show');
-Route::get('/product/{product}', [PublicPageController::class, 'productShow'])->name('product.show');
-
-// Cart Routes
-Route::get('/cart', [PublicPageController::class, 'cart'])->name('cart.index');
-Route::post('/cart/add', [CartController::class, 'add'])->name('cart.add');
-Route::post('/cart/update/{id}', [CartController::class, 'update'])->name('cart.update');
-Route::post('/cart/remove/{id}', [CartController::class, 'remove'])->name('cart.remove');
-Route::post('/cart/clear', [CartController::class, 'clear'])->name('cart.clear');
-Route::get('/cart/count', [CartController::class, 'getCartCount'])->name('cart.count');
+// Public site disabled: the home page only links to the admin panel.
+// Store/content URLs keep their route names (still referenced by views/code) but redirect home.
+Route::view('/', 'landing')->name('home');
+Route::get('/catalog', [\App\Http\Controllers\CatalogController::class, 'index'])->name('catalog');
+$toHome = fn () => redirect()->route('home');
+foreach ([
+    'vision' => '/vision', 'about' => '/about', 'contact' => '/contact',
+    'inquiry.create' => '/inquiry', 'purchase-request.create' => '/purchase-request',
+    'customer-orders' => '/customer-orders', 'featured.products' => '/featured-products',
+    'special-offers' => '/special-offers', 'products.index' => '/products',
+    'categories.index' => '/categories', 'category.show' => '/category/{category}',
+    'product.show' => '/product/{product}', 'cart.index' => '/cart',
+] as $name => $uri) {
+    Route::get($uri, $toHome)->name($name);
+}
+foreach ([
+    'contact.store' => '/contact', 'inquiry.store' => '/inquiry', 'cart.add' => '/cart/add',
+    'cart.update' => '/cart/update/{id}', 'cart.remove' => '/cart/remove/{id}', 'cart.clear' => '/cart/clear',
+] as $name => $uri) {
+    Route::post($uri, $toHome)->name($name);
+}
+Route::get('/cart/count', fn () => response()->json(['count' => 0]))->name('cart.count');
 
 // Admin Routes
 // Serve the Vue SPA for admin routes and let the SPA handle authentication.
@@ -129,5 +120,5 @@ Route::get('/dashboard', function () {
 
 // Catch-all for Vue SPA public routes - any unmatched GET falls through to Vue Router.
 // Responds with a real 404 status so unknown URLs are not indexed as duplicates of the home page.
-Route::get('/{path?}', [PublicPageController::class, 'catchAll'])->where('path', '.*');
+Route::get('/{path?}', fn () => redirect()->route('home'))->where('path', '.*');
 

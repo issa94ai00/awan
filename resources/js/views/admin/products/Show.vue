@@ -255,6 +255,26 @@
                                 :closable="false"
                             />
                         </el-card>
+
+                        <el-card v-if="canViewAudit" shadow="never" class="history-card" v-loading="historyLoading">
+                            <template #header>
+                                <span class="info-card-title">سجل التعديلات</span>
+                            </template>
+                            <el-empty v-if="!history.length" description="لا يوجد سجل" :image-size="50" />
+                            <el-timeline v-else>
+                                <el-timeline-item
+                                    v-for="log in history"
+                                    :key="log.id"
+                                    :timestamp="`${log.created_at ? new Date(log.created_at).toLocaleString() : ''} · ${log.user?.name || '—'}`"
+                                    placement="top"
+                                >
+                                    <div>{{ log.action_text || log.action }}</div>
+                                    <div v-for="(c, field) in log.changes || {}" :key="field" class="history-change">
+                                        <strong>{{ field }}</strong>: {{ c.old ?? '—' }} → {{ c.new ?? '—' }}
+                                    </div>
+                                </el-timeline-item>
+                            </el-timeline>
+                        </el-card>
                     </el-col>
                 </el-row>
             </el-skeleton>
@@ -271,6 +291,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { useProductsStore } from '@/stores/products';
 import { useAuthStore } from '@/stores/auth';
+import { auditService } from '@/services/audit';
 import { ArrowLeftBold, ArrowRight, ArrowRightBold, Edit, StarFilled, ZoomIn } from '@element-plus/icons-vue';
 import { productImages } from '@/utils/productImages';
 
@@ -280,6 +301,24 @@ const store = useProductsStore();
 const canEdit = computed(() => useAuthStore().canEditProducts);
 
 const loading = ref(true);
+const history = ref([]);
+const historyLoading = ref(false);
+const canViewAudit = computed(() => useAuthStore().user?.role === 'admin' || useAuthStore().user?.roles?.some?.((r) => (r.name || r) === 'admin'));
+
+const loadHistory = async () => {
+    if (!canViewAudit.value || !product.value?.id) return;
+    historyLoading.value = true;
+    try {
+        const res = await auditService.getEntityLogs({ entity_type: 'Product', entity_id: product.value.id, per_page: 50 });
+        const rows = res?.data?.data ?? res?.data ?? [];
+        history.value = rows.filter((r) => /Models.Product$/.test(r.entity_type || ''));
+    } catch {
+        history.value = [];
+    } finally {
+        historyLoading.value = false;
+    }
+};
+
 const product = ref({});
 
 // Main image first, then the gallery — one list, so the lightbox pages through
@@ -331,6 +370,7 @@ const loadProduct = async () => {
     try {
         const response = await store.fetchProduct(route.params.id);
         product.value = response || store.currentProduct || {};
+        loadHistory();
     } catch {
         ElMessage.error(window.t('failed_to_fetch_product_details'));
         router.push({ name: 'admin.products.index' });
@@ -616,4 +656,5 @@ onMounted(loadProduct);
 .description-section {
     margin-bottom: 1rem;
 }
+.history-change { font-size: 12px; color: var(--el-text-color-secondary); }
 </style>

@@ -46,7 +46,16 @@ const routes = [
             {
                 path: 'dashboard',
                 name: 'admin.dashboard',
-                component: () => import('@/views/admin/DashboardHome.vue')
+                component: () => import('@/views/admin/CatalogDashboard.vue')
+            },
+            {
+                path: 'docs',
+                name: 'admin.docs',
+                component: () => import('@/views/admin/Documentation.vue')
+            },
+            {
+                path: 'documentation',
+                redirect: '/admin/docs'
             },
             {
                 path: 'products',

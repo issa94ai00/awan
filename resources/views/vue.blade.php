@@ -200,6 +200,31 @@
                 --mobile-accent-light: {{ get_setting('theme_accent_light_color') }};
             @endif
         }
+        @if(request()->is('admin', 'admin/*', 'login'))
+        /* Bahsas identity for the admin SPA (matches landing + catalog). */
+        :root {
+            --el-color-primary: #F97316 !important;
+            --el-color-primary-light-3: #FB9D5C !important;
+            --el-color-primary-light-5: #FCB98B !important;
+            --el-color-primary-light-7: #FDD5B9 !important;
+            --el-color-primary-light-8: #FEE3D0 !important;
+            --el-color-primary-light-9: #FEF1E8 !important;
+            --el-color-primary-dark-2: #C75C12 !important;
+            --mobile-primary: #F97316 !important;
+            --mobile-primary-light: #FB923C !important;
+            --mobile-primary-dark: #0B111E !important;
+            --accent-blue: #F97316 !important;
+            --accent-blue-light: #FB923C !important;
+            --accent-blue-dark: #0B111E !important;
+            --info-color: #F97316 !important;
+            --primary-dark: #0B111E !important;
+            --primary-dark-light: #1f2a40 !important;
+            --accent-gold: #F97316 !important;
+            --bg-light: #f3f5fa !important;
+            --admin-gradient-primary: linear-gradient(135deg, #F97316 0%, #EA580C 100%) !important;
+        }
+        body { font-family: 'Cairo', sans-serif; }
+        @endif
         @if($heroBgUrl)
         .hero {
             background: linear-gradient(135deg, rgba(255, 255, 255, 0.85), rgba(96, 96, 96, 0.9)), url('{{ $heroBgUrl }}') center/cover no-repeat !important;

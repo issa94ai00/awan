@@ -14,7 +14,7 @@
 
         <div class="brand-panel__top">
           <div class="brand-mark">
-            <img :src="siteLogo" :alt="siteName" @error="onLogoError" />
+            <span class="brand-monogram" aria-hidden="true">ب</span>
           </div>
           <div class="brand-mark__text">
             <h1 class="brand-name">{{ siteName }}</h1>
@@ -52,10 +52,10 @@
         <div class="form-panel__body">
           <!-- Compact logo, shown only when the brand panel is collapsed -->
           <div class="brand-mark brand-mark--compact">
-            <img :src="siteLogo" :alt="siteName" @error="onLogoError" />
+            <span class="brand-monogram" aria-hidden="true">ب</span>
           </div>
 
-          <span class="eyebrow">{{ t('admin_portal') }}</span>
+          <span class="eyebrow">{{ locale === 'en' ? 'Professional Catalog System' : 'نظام كتالوج احترافي' }}</span>
           <h2 class="form-title">{{ t('login_welcome_back') }}</h2>
           <p class="form-subtitle">{{ t('login_page_subtitle') }}</p>
 
@@ -79,6 +79,7 @@
                 </svg>
                 <input
                   id="login-identifier"
+                  name="username"
                   ref="identifierInput"
                   v-model.trim="form.identifier"
                   type="text"
@@ -102,6 +103,7 @@
                 </svg>
                 <input
                   id="login-password"
+                  name="password"
                   v-model="form.password"
                   :type="showPassword ? 'text' : 'password'"
                   autocomplete="current-password"
@@ -150,6 +152,18 @@
             </button>
           </form>
 
+          <div v-if="demoMode" class="demo-hint">
+            <div class="demo-hint__head">
+              <span class="demo-hint__badge">{{ t('demo_badge') }}</span>
+              <span>{{ t('demo_hint_title') }}</span>
+            </div>
+            <dl class="demo-hint__creds">
+              <div><dt>{{ t('login_identifier') }}</dt><dd dir="ltr">{{ DEMO_EMAIL }}</dd></div>
+              <div><dt>{{ t('password') }}</dt><dd dir="ltr">{{ DEMO_PASSWORD }}</dd></div>
+            </dl>
+            <button type="button" class="demo-hint__fill" @click="fillDemo">{{ t('demo_fill') }}</button>
+          </div>
+
           <p class="secure-note">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 3l7 3v5.5c0 4.3-2.9 7.9-7 9.5-4.1-1.6-7-5.2-7-9.5V6l7-3z" />
@@ -178,6 +192,10 @@ const { t, locale } = useI18n();
 const auth = useAuthStore();
 const settingsStore = useSettingsStore();
 
+const DEMO_EMAIL = import.meta.env.VITE_DEMO_EMAIL || 'demo@bahsas.demo';
+const DEMO_PASSWORD = import.meta.env.VITE_DEMO_PASSWORD || 'demo1234';
+const demoMode = import.meta.env.VITE_DEMO_MODE === 'true';
+
 const form = ref({ identifier: '', password: '' });
 const loading = ref(false);
 const error = ref('');
@@ -193,15 +211,10 @@ const currentYear = new Date().getFullYear();
 // the first paint instead of flashing a fallback while the API round-trips.
 const bootSettings = computed(() => ({ ...(window.systemData?.settings || {}), ...settingsStore.data }));
 
-const siteName = computed(() => {
-    const s = bootSettings.value;
-    return (locale.value === 'en' ? s.site_name_en || s.site_name : s.site_name) || 'أوان التقدم';
-});
+// Bahsas identity (matches the public home page), independent of copied site settings.
+const siteName = computed(() => (locale.value === 'en' ? 'Bahsas Commercial Group' : 'مجموعة بحصاص التجارية'));
 
-const siteTagline = computed(() => {
-    const s = bootSettings.value;
-    return (locale.value === 'en' ? s.site_tagline_en || s.site_tagline : s.site_tagline) || '';
-});
+const siteTagline = computed(() => (locale.value === 'en' ? 'Professional Catalog System' : 'نظام كتالوج احترافي'));
 
 const siteLogo = computed(() => {
     if (logoFailed.value) return FALLBACK_LOGO;
@@ -215,17 +228,17 @@ const siteLogo = computed(() => {
 const brandPoints = computed(() => [
     {
         key: 'modules',
-        label: t('login_point_modules'),
+        label: (locale.value === 'en' ? 'Organized sections and products' : 'إدارة الأقسام والمنتجات بتنظيم كامل'),
         icon: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>',
     },
     {
         key: 'reports',
-        label: t('login_point_reports'),
+        label: (locale.value === 'en' ? 'Images, specs and prices' : 'صور ومواصفات وأسعار لكل صنف'),
         icon: '<svg viewBox="0 0 24 24"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5M12.5 16V8M17 16v-3"/></svg>',
     },
     {
         key: 'roles',
-        label: t('login_point_roles'),
+        label: (locale.value === 'en' ? 'Team roles and permissions' : 'صلاحيات مخصصة لفريق العمل'),
         icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg>',
     },
 ]);
@@ -248,6 +261,11 @@ function toggleLocale() {
     updateDirection(next);
 }
 
+function fillDemo() {
+    form.value.identifier = DEMO_EMAIL;
+    form.value.password = DEMO_PASSWORD;
+}
+
 async function submit() {
     if (loading.value || !canSubmit.value) return;
 
@@ -265,6 +283,14 @@ async function submit() {
             localStorage.setItem(REMEMBERED_KEY, identifier);
         } else {
             localStorage.removeItem(REMEMBERED_KEY);
+        }
+
+        if (window.PasswordCredential && navigator.credentials?.store) {
+            try {
+                await navigator.credentials.store(
+                    new window.PasswordCredential({ id: identifier, password: form.value.password }),
+                );
+            } catch {}
         }
 
         const redirect = router.currentRoute.value.query.redirect || '/admin/dashboard';
@@ -295,10 +321,10 @@ onMounted(() => {
     --auth-muted: #64748b;
     --auth-line: #e2e8f0;
     --auth-surface: #ffffff;
-    --auth-primary: var(--accent-blue, #1e3a8a);
-    --auth-primary-light: var(--accent-blue-light, #3b82f6);
-    --auth-primary-dark: var(--primary-dark-light, #1e1b4b);
-    --auth-accent: var(--accent-gold, #f59e0b);
+    --auth-primary: #F97316;
+    --auth-primary-light: #FB923C;
+    --auth-primary-dark: #0B111E;
+    --auth-accent: #F59E0B;
     --auth-radius: 22px;
 
     position: relative;
@@ -307,7 +333,7 @@ onMounted(() => {
     display: grid;
     place-items: center;
     padding: clamp(0.75rem, 3vw, 2.5rem);
-    background: #eef2f8;
+    background: #0B111E;
     font-family: 'Cairo', 'Inter', system-ui, sans-serif;
     color: var(--auth-ink);
     overflow: hidden;
@@ -856,6 +882,73 @@ onMounted(() => {
     color: var(--auth-muted);
 }
 
+.demo-hint {
+    margin-top: 1.25rem;
+    padding: 0.9rem 1rem;
+    border: 1px dashed rgba(249, 115, 22, 0.5);
+    border-radius: 12px;
+    background: rgba(249, 115, 22, 0.08);
+}
+
+.demo-hint__head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--auth-muted);
+}
+
+.demo-hint__badge {
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    background: #F97316;
+    color: #0B111E;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.demo-hint__creds {
+    margin: 0.7rem 0;
+    display: grid;
+    gap: 0.35rem;
+}
+
+.demo-hint__creds > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: 0.85rem;
+}
+
+.demo-hint__creds dt {
+    color: var(--auth-muted);
+}
+
+.demo-hint__creds dd {
+    margin: 0;
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.demo-hint__fill {
+    width: 100%;
+    padding: 0.5rem;
+    border: 1px solid rgba(249, 115, 22, 0.6);
+    border-radius: 9px;
+    background: transparent;
+    color: #F97316;
+    font-weight: 600;
+    font-size: 0.82rem;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.demo-hint__fill:hover {
+    background: rgba(249, 115, 22, 0.14);
+}
+
 .secure-note svg {
     width: 16px;
     height: 16px;
@@ -952,4 +1045,19 @@ onMounted(() => {
         transform: none;
     }
 }
+
+/* ── Bahsas identity ─────────────────────────────────────────────── */
+.brand-panel {
+    background: linear-gradient(160deg, #0B111E 0%, #111a2c 60%, #1f2a40 130%) !important;
+    border-inline-end: 1px solid #1f2a40;
+}
+.brand-panel__glow { background: radial-gradient(circle, rgba(249, 115, 22, 0.35), transparent 68%) !important; }
+.brand-mark { background: #111a2c; border: 1px solid #1f2a40; }
+.brand-monogram { font-size: 2.2rem; font-weight: 800; line-height: 1; color: #F97316; }
+.brand-tagline { font-weight: 700; color: #F97316; }
+.brand-points__icon { color: #F97316; }
+.blob { opacity: 0.18; }
+.submit-btn { background: #F97316 !important; color: #0B111E !important; }
+.submit-btn:hover:not(:disabled) { background: #EA580C !important; }
+.submit-btn .spinner { border-color: rgba(11, 17, 30, 0.3); border-top-color: #0B111E; }
 </style>

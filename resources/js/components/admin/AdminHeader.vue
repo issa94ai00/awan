@@ -109,6 +109,18 @@
         </transition>
 
         <div class="header-right">
+            <!-- Documentation Link -->
+            <el-tooltip :content="t('documentation') || 'توثيق النظام'" placement="bottom">
+                <router-link
+                    to="/admin/docs"
+                    class="header-action-btn docs-btn"
+                    :title="t('documentation') || 'توثيق النظام'"
+                    :aria-label="t('documentation') || 'توثيق النظام'"
+                >
+                    <el-icon :size="18"><Reading /></el-icon>
+                </router-link>
+            </el-tooltip>
+
             <!-- Language Switcher -->
             <el-dropdown @command="handleLanguageCommand" class="language-dropdown" trigger="click">
                 <button type="button" class="lang-pill-btn" :title="t('language') || 'اللغة'">
@@ -405,6 +417,10 @@
                             <el-icon><User /></el-icon>
                             <span>{{ t('profile') }}</span>
                         </el-dropdown-item>
+                        <el-dropdown-item command="docs">
+                            <el-icon><Reading /></el-icon>
+                            <span>{{ t('documentation') }}</span>
+                        </el-dropdown-item>
                         <el-dropdown-item v-if="authStore.canOpenSettings" command="settings">
                             <el-icon><Setting /></el-icon>
                             <span>{{ t('settings') }}</span>
@@ -434,7 +450,7 @@ import {
     SwitchButton, ArrowDown, Loading, Box, ShoppingCart,
     Document, UserFilled, Tickets, Check, Delete, Refresh,
     Warning, WarningFilled, InfoFilled, CircleCheck, ArrowRight,
-    Money, MuteNotification, BellFilled, Close
+    Money, MuteNotification, BellFilled, Close, Reading
 } from '@element-plus/icons-vue';
 
 const { t, locale } = useI18n();
@@ -494,6 +510,9 @@ const handleDropdownCommand = (command) => {
     switch (command) {
         case 'profile':
             router.push('/admin/profile');
+            break;
+        case 'docs':
+            router.push('/admin/docs');
             break;
         case 'settings':
             router.push('/admin/settings');
@@ -841,8 +860,8 @@ onUnmounted(() => {
 
 .header-search :deep(.el-input__wrapper.is-focus) {
     background: #ffffff;
-    border-color: #0d9488;
-    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+    border-color: #F97316;
+    box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.14);
 }
 
 .search-kbd-badge {
@@ -936,7 +955,7 @@ onUnmounted(() => {
 }
 
 .search-result-item.active {
-    background: #f0fdfa;
+    background: #fff7ed;
 }
 
 .result-icon-box {
@@ -955,7 +974,7 @@ onUnmounted(() => {
     transform: scale(1.05);
 }
 
-.icon-box-products { background: #ccfbf1; color: #0d9488; }
+.icon-box-products { background: #ffedd5; color: #F97316; }
 .icon-box-customers { background: #dbeafe; color: #2563eb; }
 .icon-box-invoices { background: #fef3c7; color: #d97706; }
 .icon-box-sales_orders { background: #ede9fe; color: #7c3aed; }
@@ -992,7 +1011,7 @@ onUnmounted(() => {
 }
 
 .search-result-item:hover .result-arrow {
-    color: #0d9488;
+    color: #F97316;
     transform: translateX(-2px);
 }
 
@@ -1090,7 +1109,7 @@ onUnmounted(() => {
 }
 
 .active-check {
-    color: #0d9488;
+    color: #F97316;
     font-weight: 700;
 }
 
@@ -1119,8 +1138,8 @@ onUnmounted(() => {
 
 .header-action-btn.active {
     background: #e2e8f0;
-    color: #0d9488;
-    border-color: #0d9488;
+    color: #F97316;
+    border-color: #F97316;
 }
 
 .notification-badge :deep(.el-badge__content) {
@@ -1171,14 +1190,14 @@ onUnmounted(() => {
     width: 34px;
     height: 34px;
     border-radius: 9px;
-    background: linear-gradient(135deg, #0d9488 0%, #0891b2 100%);
+    background: linear-gradient(135deg, #F97316 0%, #EA580C 100%);
     color: #ffffff;
     font-weight: 700;
     font-size: 0.85rem;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 2px 8px rgba(13, 148, 136, 0.35);
+    box-shadow: 0 2px 8px rgba(249, 115, 22, 0.35);
     flex-shrink: 0;
 }
 
@@ -1244,14 +1263,14 @@ onUnmounted(() => {
     width: 42px;
     height: 42px;
     border-radius: 10px;
-    background: linear-gradient(135deg, #0d9488 0%, #0891b2 100%);
+    background: linear-gradient(135deg, #F97316 0%, #EA580C 100%);
     color: #ffffff;
     font-weight: 700;
     font-size: 1rem;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 4px 10px rgba(13, 148, 136, 0.25);
+    box-shadow: 0 4px 10px rgba(249, 115, 22, 0.25);
     flex-shrink: 0;
 }
 
@@ -1283,7 +1302,7 @@ onUnmounted(() => {
     align-self: flex-start;
     padding: 0.1rem 0.5rem;
     border-radius: 999px;
-    background: #ccfbf1;
+    background: #ffedd5;
     color: #0f766e;
     font-size: 0.68rem;
     font-weight: 700;
@@ -1343,7 +1362,7 @@ onUnmounted(() => {
 
 .nc-tab-btn.active {
     background: #ffffff;
-    color: #0d9488;
+    color: #F97316;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
 }
 
@@ -1357,7 +1376,7 @@ onUnmounted(() => {
 }
 
 .nc-tab-btn.active .nc-tab-badge {
-    background: #ccfbf1;
+    background: #ffedd5;
     color: #0f766e;
 }
 
@@ -1392,7 +1411,7 @@ onUnmounted(() => {
 }
 
 .nc-icon-btn.active {
-    color: #0d9488;
+    color: #F97316;
 }
 
 .nc-sub-bar {
@@ -1434,7 +1453,7 @@ onUnmounted(() => {
 
 .nc-pill.active {
     background: #f1f5f9;
-    color: #0d9488;
+    color: #F97316;
     font-weight: 700;
 }
 
@@ -1443,7 +1462,7 @@ onUnmounted(() => {
     display: flex;
     align-items: center;
     gap: 0.25rem;
-    color: #0d9488 !important;
+    color: #F97316 !important;
 }
 
 .nc-tab-content {
@@ -1501,7 +1520,7 @@ onUnmounted(() => {
 }
 
 .nc-item.unread {
-    background: #f0fdfa;
+    background: #fff7ed;
 }
 
 .nc-item.unread:hover {
@@ -1515,7 +1534,7 @@ onUnmounted(() => {
     width: 7px;
     height: 7px;
     border-radius: 999px;
-    background: #0d9488;
+    background: #F97316;
 }
 
 .nc-item-icon {
@@ -1602,7 +1621,7 @@ onUnmounted(() => {
 }
 
 .nc-item:hover .nc-target-chip {
-    background: #ccfbf1;
+    background: #ffedd5;
     color: #0f766e;
 }
 
@@ -1696,7 +1715,7 @@ onUnmounted(() => {
 
 .nc-alert-card.severity-critical .nc-alert-icon { color: #dc2626; }
 .nc-alert-card.severity-warning .nc-alert-icon { color: #d97706; }
-.nc-alert-card.severity-info .nc-alert-icon { color: #0d9488; }
+.nc-alert-card.severity-info .nc-alert-icon { color: #F97316; }
 
 .nc-alert-title {
     font-size: 0.82rem;
@@ -1713,7 +1732,7 @@ onUnmounted(() => {
 
 .nc-alert-badge.critical { background: #fee2e2; color: #dc2626; }
 .nc-alert-badge.warning { background: #fef3c7; color: #b45309; }
-.nc-alert-badge.info { background: #ccfbf1; color: #0f766e; }
+.nc-alert-badge.info { background: #ffedd5; color: #0f766e; }
 
 .nc-alert-msg {
     margin: 0 0 0.5rem 0;
@@ -1746,7 +1765,7 @@ onUnmounted(() => {
 .nc-alert-card.severity-critical .nc-alert-cta-btn:hover { background: #b91c1c; }
 .nc-alert-card.severity-warning .nc-alert-cta-btn { background: #d97706; }
 .nc-alert-card.severity-warning .nc-alert-cta-btn:hover { background: #b45309; }
-.nc-alert-card.severity-info .nc-alert-cta-btn { background: #0d9488; }
+.nc-alert-card.severity-info .nc-alert-cta-btn { background: #F97316; }
 .nc-alert-card.severity-info .nc-alert-cta-btn:hover { background: #0f766e; }
 
 .nc-footer {
@@ -1765,7 +1784,7 @@ onUnmounted(() => {
     gap: 0.35rem;
     border: none;
     background: transparent;
-    color: #0d9488;
+    color: #F97316;
     font-size: 0.77rem;
     font-weight: 600;
     cursor: pointer;
@@ -1775,7 +1794,7 @@ onUnmounted(() => {
 }
 
 .nc-footer-link:hover {
-    background: #f0fdfa;
+    background: #fff7ed;
 }
 
 .nc-footer-link.secondary {
@@ -1859,12 +1878,12 @@ onUnmounted(() => {
 
     .header-search :deep(.el-input__wrapper:hover) {
         background: rgba(255, 255, 255, 0.08);
-        border-color: rgba(45, 212, 191, 0.4);
+        border-color: rgba(249, 115, 22, 0.4);
     }
 
     .header-search :deep(.el-input__wrapper.is-focus) {
         background: rgba(255, 255, 255, 0.1);
-        border-color: #2dd4bf;
+        border-color: #F97316;
     }
 
     .header-search :deep(.el-input__inner) {
