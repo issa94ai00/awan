@@ -56,8 +56,15 @@ class FieldInventoryController extends Controller
         }
 
         if ($request->boolean('low_stock_only')) {
-            $query->whereRaw("({$available}) <= COALESCE(reorder_point, 0)");
+            $query->whereRaw("({$available}) <= COALESCE(warehouse_inventory.reorder_point, 0)");
         }
+
+        if ($request->input('status') === 'out') {
+            $query->whereRaw("({$available}) <= 0");
+        }
+
+        // Totals for the whole filtered shelf, not just the page on screen.
+        $summary = $this->summary(clone $query, $available);
 
         $rows = $query->orderByDesc('updated_at')->paginate(min((int) $request->input('per_page', 30) ?: 30, 200));
 
@@ -65,6 +72,7 @@ class FieldInventoryController extends Controller
             'success' => true,
             'data' => [
                 'warehouse_id' => $warehouseId,
+                'summary' => $summary,
                 'items' => collect($rows->items())->map(fn ($row) => $this->stockRow($row))->all(),
                 'pagination' => $this->pagination($rows),
             ],
@@ -148,22 +156,36 @@ class FieldInventoryController extends Controller
 
         $query = StockMovement::query()
             ->with(['product:id,sku,name_ar,name_en', 'creator:id,name'])
-            ->where('warehouse_id', $warehouseId);
+            ->where('stock_movements.warehouse_id', $warehouseId);
 
         if ($request->filled('product_id')) {
-            $query->where('product_id', $request->integer('product_id'));
+            $query->where('stock_movements.product_id', $request->integer('product_id'));
         }
 
         if ($request->filled('movement_type')) {
-            $query->where('movement_type', $request->movement_type);
+            $query->where('stock_movements.movement_type', $request->movement_type);
         }
 
         if ($request->filled('date_from')) {
-            $query->whereDate('created_at', '>=', $request->date_from);
+            $query->whereDate('stock_movements.created_at', '>=', $request->date_from);
         }
 
         if ($request->filled('date_to')) {
-            $query->whereDate('created_at', '<=', $request->date_to);
+            $query->whereDate('stock_movements.created_at', '<=', $request->date_to);
+        }
+
+        // Sales view: stock that left against sales documents. `mine` narrows
+        // it to this rep's own; `sales_only` shows the whole warehouse's sales.
+        $summary = null;
+        if ($request->boolean('mine') || $request->boolean('sales_only')) {
+            $query->where('stock_movements.movement_type', StockMovement::TYPE_OUT)
+                ->where('stock_movements.reference', 'sales');
+
+            if ($request->boolean('mine')) {
+                $query->where('stock_movements.created_by', $request->user()->id);
+            }
+
+            $summary = $this->salesSummary(clone $query);
         }
 
         $rows = $query->latest('id')->paginate(min((int) $request->input('per_page', 30) ?: 30, 200));
@@ -172,7 +194,8 @@ class FieldInventoryController extends Controller
             'success' => true,
             'data' => [
                 'warehouse_id' => $warehouseId,
-                'movements' => collect($rows->items())->map(fn ($m) => [
+                'summary' => $summary,
+                'movements' =>collect($rows->items())->map(fn ($m) => [
                     'id' => $m->id,
                     'product_id' => (int) $m->product_id,
                     'product_name' => $m->product?->name_ar ?? $m->product?->name_en,
@@ -193,6 +216,78 @@ class FieldInventoryController extends Controller
         ]);
     }
 
+    /**
+     * Sales grouped by product or by employee for a date range.
+     *
+     * `group_by=product|employee`; `mine=1` confines it to the caller's own
+     * sales. Same warehouse scope as the movements list.
+     */
+    public function salesBreakdown(Request $request): JsonResponse
+    {
+        $scope = FieldScope::for($request->user());
+
+        try {
+            $warehouseId = $scope->resolveWarehouseId($request->integer('warehouse_id') ?: null);
+        } catch (RuntimeException $e) {
+            return $this->refuse($e);
+        }
+
+        $group = $request->input('group_by') === 'employee' ? 'employee' : 'product';
+
+        $query = StockMovement::query()
+            ->join('products as p', 'p.id', '=', 'stock_movements.product_id')
+            ->leftJoin('users as u', 'u.id', '=', 'stock_movements.created_by')
+            ->where('stock_movements.warehouse_id', $warehouseId)
+            ->where('stock_movements.movement_type', StockMovement::TYPE_OUT)
+            ->where('stock_movements.reference', 'sales');
+
+        if ($request->boolean('mine')) {
+            $query->where('stock_movements.created_by', $request->user()->id);
+        }
+        if ($request->filled('date_from')) {
+            $query->whereDate('stock_movements.created_at', '>=', $request->date_from);
+        }
+        if ($request->filled('date_to')) {
+            $query->whereDate('stock_movements.created_at', '<=', $request->date_to);
+        }
+
+        $summary = $this->salesSummary(clone $query);
+
+        $keyCol = $group === 'employee' ? 'stock_movements.created_by' : 'stock_movements.product_id';
+        $labelCol = $group === 'employee' ? 'u.name' : 'COALESCE(p.name_ar, p.name_en)';
+
+        $rows = $query
+            ->selectRaw("{$keyCol} as id, MAX({$labelCol}) as label,
+                MAX(p.sku) as sku,
+                SUM(stock_movements.quantity) as units,
+                COUNT(DISTINCT stock_movements.source) as invoices,
+                SUM(stock_movements.total_cost) as cost_value,
+                SUM(stock_movements.quantity * COALESCE(p.price, 0)) as sale_value")
+            ->groupBy($keyCol)
+            ->orderByDesc('sale_value')
+            ->limit(200)
+            ->get()
+            ->map(fn ($r) => [
+                'id' => $r->id !== null ? (int) $r->id : null,
+                'label' => $r->label,
+                'sku' => $group === 'product' ? $r->sku : null,
+                'units' => (int) $r->units,
+                'invoices' => (int) $r->invoices,
+                'cost_value' => round((float) $r->cost_value, 2),
+                'sale_value' => round((float) $r->sale_value, 2),
+            ])->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'warehouse_id' => $warehouseId,
+                'group_by' => $group,
+                'summary' => $summary,
+                'rows' => $rows,
+            ],
+        ]);
+    }
+
     /* ------------------------------------------------------------------ */
 
     /**
@@ -203,6 +298,54 @@ class FieldInventoryController extends Controller
     private function available(WarehouseInventory $row): int
     {
         return $row->available_stock;
+    }
+
+    /** Totals for every sale movement the filters leave, not just the page. */
+    private function salesSummary($query): array
+    {
+        $row = $query->getQuery()
+            ->cloneWithout(['columns', 'orders'])
+            ->cloneWithoutBindings(['select', 'order'])
+            ->join('products as p', 'p.id', '=', 'stock_movements.product_id')
+            ->selectRaw('COALESCE(SUM(stock_movements.quantity), 0) as units,
+                COUNT(DISTINCT stock_movements.source) as invoices,
+                COALESCE(SUM(stock_movements.total_cost), 0) as cost_value,
+                COALESCE(SUM(stock_movements.quantity * COALESCE(p.price, 0)), 0) as sale_value')
+            ->first();
+
+        return [
+            'units' => (int) $row->units,
+            'invoices' => (int) $row->invoices,
+            'cost_value' => round((float) $row->cost_value, 2),
+            'sale_value' => round((float) $row->sale_value, 2),
+        ];
+    }
+
+    private function summary($query, string $available): array
+    {
+        $row = $query->getQuery()
+            ->cloneWithout(['columns', 'orders'])
+            ->cloneWithoutBindings(['select', 'order'])
+            ->join('products as p', 'p.id', '=', 'warehouse_inventory.product_id')
+            ->selectRaw("COUNT(*) as items,
+                COALESCE(SUM({$available}), 0) as units,
+                COALESCE(SUM(({$available}) * COALESCE(p.cost_price, 0)), 0) as cost_value,
+                COALESCE(SUM(({$available}) * COALESCE(p.price, 0)), 0) as sale_value,
+                COALESCE(SUM(CASE WHEN ({$available}) <= 0 THEN 1 ELSE 0 END), 0) as out_count,
+                COALESCE(SUM(CASE WHEN ({$available}) > 0 AND ({$available}) <= COALESCE(warehouse_inventory.reorder_point, 0) THEN 1 ELSE 0 END), 0) as low_count,
+                COALESCE(SUM(CASE WHEN COALESCE(p.cost_price, 0) <= 0 THEN 1 ELSE 0 END), 0) as no_cost_count")
+            ->first();
+
+        return [
+            'items' => (int) $row->items,
+            'units' => (int) $row->units,
+            'cost_value' => round((float) $row->cost_value, 2),
+            'sale_value' => round((float) $row->sale_value, 2),
+            'out_count' => (int) $row->out_count,
+            'low_count' => (int) $row->low_count,
+            'ok_count' => (int) $row->items - (int) $row->out_count - (int) $row->low_count,
+            'no_cost_count' => (int) $row->no_cost_count,
+        ];
     }
 
     private function stockRow(WarehouseInventory $row): array
@@ -216,6 +359,7 @@ class FieldInventoryController extends Controller
             'barcode' => $row->product?->barcode,
             'name' => $row->product?->name_ar ?? $row->product?->name_en,
             'price' => (float) ($row->product?->price ?? 0),
+            'cost_price' => (float) ($row->product?->cost_price ?? 0),
             'quantity' => (int) $row->quantity,
             'reserved' => (int) $row->reserved_quantity,
             'available' => $available,

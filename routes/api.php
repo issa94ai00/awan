@@ -285,6 +285,7 @@ Route::prefix('v1')->middleware('web')->group(function () {
 
             Route::get('/inventory', [FieldInventoryController::class, 'index'])->name('api.field.inventory');
             Route::get('/inventory/movements', [FieldInventoryController::class, 'movements'])->name('api.field.inventory.movements');
+            Route::get('/inventory/sales-breakdown', [FieldInventoryController::class, 'salesBreakdown'])->name('api.field.inventory.sales-breakdown');
             Route::get('/inventory/products/{product}', [FieldInventoryController::class, 'product'])->whereNumber('product')->name('api.field.inventory.product');
 
             // Stock the branch asks the main warehouse for. Not a sale — goods
