@@ -6,6 +6,7 @@ use App\Models\SalesOrder;
 use App\Models\PurchaseOrder;
 use App\Models\Invoice;
 use App\Models\JournalEntryHeader;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class FinancialAnalyticsService
@@ -79,9 +80,33 @@ class FinancialAnalyticsService
      */
     protected function getAccountsReceivable($toDate): float
     {
-        return Invoice::where('due_date', '>=', $toDate)
-            ->where('status', '!=', 'paid')
-            ->sum('total');
+        return round(array_sum(array_map(
+            fn (array $row) => $row['balance'],
+            $this->openInvoices($toDate)
+        )), 5);
+    }
+
+    /**
+     * Invoices issued on or before the date that still owe money. Each row has
+     * the balance left after credit notes (not cancelled) and payments.
+     *
+     * @return array<int, array{id:int, balance:float, due_date:\Carbon\CarbonInterface}>
+     */
+    protected function openInvoices($asOfDate): array
+    {
+        return Invoice::query()
+            ->where('status', '!=', Invoice::STATUS_CANCELLED)
+            ->whereDate('created_at', '<=', Carbon::parse($asOfDate)->endOfDay())
+            ->withSum(['creditNotes as credited_total' => fn ($q) => $q->where('status', '!=', 'cancelled')], 'total')
+            ->get(['id', 'total', 'paid_amount', 'due_date'])
+            ->map(fn (Invoice $i) => [
+                'id' => $i->id,
+                'balance' => round((float) $i->total - (float) $i->credited_total - (float) $i->paid_amount, 5),
+                'due_date' => $i->due_date,
+            ])
+            ->filter(fn (array $row) => $row['balance'] > 0)
+            ->values()
+            ->all();
     }
 
     /**
@@ -89,9 +114,13 @@ class FinancialAnalyticsService
      */
     protected function getAccountsPayable($toDate): float
     {
-        return PurchaseOrder::where('due_date', '>=', $toDate)
-            ->where('status', '!=', 'paid')
-            ->sum('total');
+        $balance = PurchaseOrder::query()
+            ->where('status', '!=', PurchaseOrder::STATUS_CANCELLED)
+            ->whereDate('created_at', '<=', Carbon::parse($toDate)->endOfDay())
+            ->get(['total', 'paid_amount'])
+            ->sum(fn (PurchaseOrder $po) => (float) $po->total - (float) $po->paid_amount);
+
+        return round(max(0, (float) $balance), 5);
     }
 
     /**
@@ -216,9 +245,8 @@ class FinancialAnalyticsService
      */
     public function getAccountsAging($asOfDate): array
     {
-        $invoices = Invoice::where('due_date', '<=', $asOfDate)
-            ->where('status', '!=', 'paid')
-            ->get();
+        $asOf = Carbon::parse($asOfDate)->startOfDay();
+        $invoices = collect($this->openInvoices($asOfDate));
 
         $agingBuckets = [
             'current' => 0,
@@ -229,18 +257,21 @@ class FinancialAnalyticsService
         ];
 
         foreach ($invoices as $invoice) {
-            $daysOverdue = $invoice->due_date->diffInDays($asOfDate);
-            
+            // Days past due, signed: negative or zero means not yet overdue.
+            $daysOverdue = $invoice['due_date']
+                ? (int) Carbon::parse($invoice['due_date'])->startOfDay()->diffInDays($asOf, false)
+                : 0;
+
             if ($daysOverdue <= 0) {
-                $agingBuckets['current'] += $invoice->total;
+                $agingBuckets['current'] += $invoice['balance'];
             } elseif ($daysOverdue <= 30) {
-                $agingBuckets['1_30_days'] += $invoice->total;
+                $agingBuckets['1_30_days'] += $invoice['balance'];
             } elseif ($daysOverdue <= 60) {
-                $agingBuckets['31_60_days'] += $invoice->total;
+                $agingBuckets['31_60_days'] += $invoice['balance'];
             } elseif ($daysOverdue <= 90) {
-                $agingBuckets['61_90_days'] += $invoice->total;
+                $agingBuckets['61_90_days'] += $invoice['balance'];
             } else {
-                $agingBuckets['over_90_days'] += $invoice->total;
+                $agingBuckets['over_90_days'] += $invoice['balance'];
             }
         }
 

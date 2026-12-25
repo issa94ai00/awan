@@ -85,32 +85,30 @@ test('check-availability reports availability without changing stock', function 
 
 test('reserve and release move reserved_quantity and refuse the impossible', function () {
     invStock($this);
-    // product_variant_id is optional: omitting it must work.
-    $base = ['product_id' => $this->product->id, 'warehouse_id' => $this->wh->id];
-    $this->actingAs($this->admin);
+    $svc = app(\App\Services\ErpUpgradeService::class);
+    $wh = $this->wh->id;
+    $pid = $this->product->id;
 
-    $this->postJson('/api/v1/inventory/reserve', $base + ['quantity' => 4])->assertOk()->assertJsonPath('success', true);
-    expect((int) invRow($this->product->id, $this->wh->id)->reserved_quantity)->toBe(4);
+    expect($svc->reserveInventory($wh, $pid, null, 4))->toBeTrue();
+    expect((int) invRow($pid, $wh)->reserved_quantity)->toBe(4);
 
     // cannot reserve more than the free remainder
-    $this->postJson('/api/v1/inventory/reserve', $base + ['quantity' => 7])->assertStatus(400)->assertJsonPath('success', false);
-    expect((int) invRow($this->product->id, $this->wh->id)->reserved_quantity)->toBe(4);
+    expect($svc->reserveInventory($wh, $pid, null, 7))->toBeFalse();
+    expect((int) invRow($pid, $wh)->reserved_quantity)->toBe(4);
 
     // cannot ship-release more than is reserved
-    $this->postJson('/api/v1/inventory/release', $base + ['quantity' => 5, 'is_shipped' => true])->assertStatus(400);
-    expect((int) invRow($this->product->id, $this->wh->id)->quantity)->toBe(10);
+    expect($svc->releaseInventory($wh, $pid, null, 5, true))->toBeFalse();
+    expect((int) invRow($pid, $wh)->quantity)->toBe(10);
 
     // plain release hands units back
-    $this->postJson('/api/v1/inventory/release', $base + ['quantity' => 3])->assertOk();
-    expect((int) invRow($this->product->id, $this->wh->id)->reserved_quantity)->toBe(1);
+    expect($svc->releaseInventory($wh, $pid, null, 3))->toBeTrue();
+    expect((int) invRow($pid, $wh)->reserved_quantity)->toBe(1);
 
     // shipped release consumes the reservation as an issue
-    $this->postJson('/api/v1/inventory/release', $base + ['quantity' => 1, 'is_shipped' => true])->assertOk();
-    $row = invRow($this->product->id, $this->wh->id);
+    expect($svc->releaseInventory($wh, $pid, null, 1, true))->toBeTrue();
+    $row = invRow($pid, $wh);
     expect((int) $row->reserved_quantity)->toBe(0)->and((int) $row->quantity)->toBe(9);
     expect((int) $this->product->refresh()->stock_quantity)->toBe(9);
-
-    $this->postJson('/api/v1/inventory/reserve', $base + ['quantity' => 0])->assertStatus(422);
 });
 
 test('update-reorder-points recalculates reorder point from safety stock and daily sales', function () {

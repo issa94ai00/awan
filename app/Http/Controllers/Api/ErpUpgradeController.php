@@ -60,66 +60,6 @@ class ErpUpgradeController extends Controller
         }
     }
 
-    public function reserveInventory(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'warehouse_id' => 'required|exists:warehouses,id',
-            'product_id' => 'required|exists:products,id',
-            'product_variant_id' => 'nullable|exists:product_variants,id',
-            'quantity' => 'required|integer|min:1',
-        ]);
-
-        $success = $this->service->reserveInventory(
-            $validated['warehouse_id'],
-            $validated['product_id'],
-            $validated['product_variant_id'] ?? null,
-            $validated['quantity']
-        );
-
-        if (!$success) {
-            return response()->json([
-                'success' => false,
-                'message' => 'فشل حجز المخزون: الكمية المتاحة في المستودع غير كافية.'
-            ], 400);
-        }
-
-        return response()->json([
-            'success' => true,
-            'message' => 'تم حجز الكمية بنجاح.'
-        ]);
-    }
-
-    public function releaseInventory(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'warehouse_id' => 'required|exists:warehouses,id',
-            'product_id' => 'required|exists:products,id',
-            'product_variant_id' => 'nullable|exists:product_variants,id',
-            'quantity' => 'required|integer|min:1',
-            'is_shipped' => 'boolean',
-        ]);
-
-        $success = $this->service->releaseInventory(
-            $validated['warehouse_id'],
-            $validated['product_id'],
-            $validated['product_variant_id'] ?? null,
-            $validated['quantity'],
-            $validated['is_shipped'] ?? false
-        );
-
-        if (!$success) {
-            return response()->json([
-                'success' => false,
-                'message' => 'فشل فك الحجز: كمية الحجز المسجلة أقل من الكمية المطلوبة.'
-            ], 400);
-        }
-
-        return response()->json([
-            'success' => true,
-            'message' => 'تم فك حجز الكمية بنجاح.'
-        ]);
-    }
-
     public function rmaIndex(): JsonResponse
     {
         $rmas = RmaRequest::with(['salesOrder', 'customer'])->get();

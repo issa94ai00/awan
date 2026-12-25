@@ -221,20 +221,17 @@ class CompositeProductService
                     'updated_at' => now(),
                 ]);
 
-                // Reserve inventory
-                $inventory = WarehouseInventory::where('warehouse_id', $warehouseId)
-                    ->where('product_id', $component->component_product_id)
-                    ->first();
+                // Reserve through the inventory service, which locks the row and
+                // re-checks what is sellable. Holding stock only moves units into
+                // `reserved_quantity`; it never touches the condition buckets.
+                $reserved = app(InventoryService::class)->reserve(
+                    (int) $component->component_product_id,
+                    (int) $requiredQuantity,
+                    (int) $warehouseId
+                );
 
-                if ($inventory) {
-                    // Holding stock moves nothing between the condition buckets:
-                    // the units are still sound and still on the shelf, merely
-                    // spoken for. Taking them out of `available_quantity` as well
-                    // removed them from availability twice — reserving 10 made 20
-                    // disappear — and left `quantity` disagreeing with its own
-                    // buckets for as long as the assembly order stayed open.
-                    $inventory->reserved_quantity += $requiredQuantity;
-                    $inventory->save();
+                if (! $reserved) {
+                    throw new \RuntimeException('مخزون المكوّن غير كافٍ للحجز');
                 }
             }
 

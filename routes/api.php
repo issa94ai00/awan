@@ -907,8 +907,6 @@ Route::prefix('v1')->middleware('web')->group(function () {
 
         // ERP Retail & WMS Upgrades
         Route::post('/purchase-receipts/{id}/landed-costs', [ErpUpgradeController::class, 'allocateLandedCost'])->name('api.purchase-receipts.landed-costs');
-        Route::post('/inventory/reserve', [ErpUpgradeController::class, 'reserveInventory'])->name('api.inventory.reserve');
-        Route::post('/inventory/release', [ErpUpgradeController::class, 'releaseInventory'])->name('api.inventory.release');
         Route::get('/rmas', [ErpUpgradeController::class, 'rmaIndex'])->name('api.rmas.index');
         Route::post('/rmas', [ErpUpgradeController::class, 'rmaStore'])->name('api.rmas.store');
         Route::put('/rmas/{id}/status', [ErpUpgradeController::class, 'rmaUpdateStatus'])->name('api.rmas.update-status');

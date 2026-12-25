@@ -134,6 +134,9 @@ test('composite assembly create refuses on shortage and completes a pending orde
     ])->assertOk()->assertJsonPath('success', true);
     expect(DB::table('product_assembly_orders')->count())->toBe(1)
         ->and(DB::table('product_assembly_orders')->value('assembly_number'))->toStartWith('ASM-');
+    // The reservation goes through InventoryService: held units move into
+    // reserved_quantity, on-hand stock is untouched.
+    expect(compOnHand($this->comp->id, $this->warehouse->id))->toBe([10, 6, 10]);
     // Clear it again so the rest of this test starts from untouched stock.
     DB::table('product_assembly_order_items')->delete();
     DB::table('product_assembly_orders')->delete();
